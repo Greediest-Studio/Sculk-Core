@@ -1,0 +1,62 @@
+// Regression fixtures are excluded from all distributable jars.
+if (providers.gradleProperty('coreSmoke').isPresent()) {
+    def addon = providers.gradleProperty('aslJar')
+    def coreOnly = !addon.isPresent()
+    if (!coreOnly) {
+        if (!file(addon.get()).isFile()) throw new GradleException('aslJar does not exist: ' + addon.get())
+        repositories { maven { url = 'https://www.cursemaven.com'; content { includeGroup 'curse.maven' } } }
+        dependencies {
+            runtimeOnly rfg.deobf(files(addon.get()))
+            def gecko = providers.gradleProperty('geckoLibJar')
+            runtimeOnly rfg.deobf(gecko.isPresent() ? files(gecko.get()) : 'curse.maven:geckolib-388172:4020277')
+        }
+    }
+    sourceSets {
+        coreSmoke {
+            java.srcDir 'src/testMod/java'
+            compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+        }
+    }
+    tasks.named('runServer').configure {
+        dependsOn tasks.named('coreSmokeClasses')
+        classpath(sourceSets.coreSmoke.output)
+        def legacy = providers.gradleProperty('legacyHeightMode').getOrElse('false').toBoolean()
+        def layers = providers.gradleProperty('coreLayerSmoke').isPresent()
+        if (layers && !coreOnly) throw new GradleException('coreLayerSmoke requires a Core-only run; omit aslJar')
+        def suffix = (coreOnly ? 'core' : 'asl') + (legacy ? '-legacy' : '-modern') + (layers ? '-layers' : '')
+        def testRoot = layout.buildDirectory.dir('integration/' + suffix).get().asFile
+        def testRun = new File(testRoot, 'run')
+        workingDir(testRun)
+        systemProperty 'sculk.test.output', new File(testRoot, 'report.json').absolutePath
+        systemProperty 'sculk.test.coreOnly', coreOnly.toString()
+        systemProperty 'sculk.test.legacy', legacy.toString()
+        systemProperty 'sculk.test.layers', layers.toString()
+        doFirst {
+            testRun.mkdirs()
+            new File(testRun, 'config').mkdirs()
+            if (layers) {
+                delete new File(testRun, 'config/sculk_core.cfg')
+                new File(testRun, 'config/sculks_of_arda.cfg').text = "world {\n B:legacyHeightMode=${legacy}\n I:sculkDimensionId=739\n}\n# migration-test-sentinel\n"
+            } else new File(testRun, 'config/sculk_core.cfg').text = "world {\n B:legacyHeightMode=${legacy}\n I:sculkDimensionId=737\n}\n"
+            new File(testRun, 'eula.txt').text = 'eula=true\n'
+            new File(testRun, 'server.properties').text = """server-ip=127.0.0.1
+server-port=25579
+online-mode=false
+max-players=1
+view-distance=2
+level-type=FLAT
+level-name=core-test-${System.currentTimeMillis()}
+level-seed=1578187532838048375
+generate-structures=false
+generator-settings=3;minecraft:bedrock;1;
+max-tick-time=120000
+"""
+            delete new File(testRoot, 'report.json')
+        }
+        doLast {
+            def report = new File(testRoot, 'report.json')
+            if (!report.isFile() || !new groovy.json.JsonSlurper().parse(report).success)
+                throw new GradleException('Core regression failed: ' + report)
+        }
+    }
+}

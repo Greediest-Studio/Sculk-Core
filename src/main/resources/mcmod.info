@@ -1,0 +1,12 @@
+[{
+  "modid": "sculk_core",
+  "name": "Sculk Core",
+  "description": "Shared ancient-city portal dimension and world generation API for the FFD Sculk ecosystem.",
+  "version": "1.0.0",
+  "mcversion": "1.12.2",
+  "authorList": ["Sculk ecosystem contributors"],
+  "credits": "World generation extracted from Arda's Sculks Legacy, powered by Farmer's Future Delight",
+  "dependencies": ["farmers_future_delight"],
+  "requiredMods": ["farmers_future_delight@[1.7.2,)"],
+  "useDependencyInformation": true
+}]

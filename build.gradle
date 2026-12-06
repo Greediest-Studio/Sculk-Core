@@ -1,0 +1,51 @@
+plugins {
+    id 'java-library'
+    id 'com.gtnewhorizons.retrofuturagradle' version '2.0.3'
+}
+
+version = mod_version
+group = root_package
+base { archivesName = mod_id }
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(8); vendor = JvmVendorSpec.AZUL }
+    withSourcesJar()
+}
+minecraft {
+    mcVersion.set('1.12.2')
+    mcpMappingChannel.set('stable')
+    mcpMappingVersion.set('39')
+    username.set('Developer')
+    injectedTags.set([MOD_ID: mod_id, MOD_NAME: mod_name, VERSION: project.version.toString()])
+}
+tasks.named('injectTags').configure { outputClassName.set('sculk.core.BuildInfo') }
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.cleanroommc.com' }
+}
+def ffdJar = providers.gradleProperty('ffdJar')
+if (!ffdJar.isPresent() || !file(ffdJar.get()).isFile()) {
+    throw new GradleException('FFD 1.7.2+ is required. Pass -PffdJar=/path/to/farmers-future-delight-1.7.2.jar')
+}
+dependencies {
+    compileOnly rfg.deobf(files(ffdJar.get()))
+    runtimeOnly rfg.deobf(files(ffdJar.get()))
+    runtimeOnly 'com.cleanroommc:strip-latest-forge-requirements:1.0'
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('mcmod.info') { expand version: project.version }
+}
+jar {
+    manifest { attributes 'Implementation-Title': mod_name, 'Implementation-Version': project.version,
+            'FMLCorePlugin': 'sculk.core.compatheight.SculkHeightLoadingPlugin',
+            'FMLCorePluginContainsFMLMod': 'true', 'ForceLoadAsMod': 'true' }
+    from('LICENSE') { into 'META-INF' }
+    from('NOTICE.md') { into 'META-INF' }
+    from('licenses') { into 'META-INF/licenses' }
+}
+// Development runs use class directories, so explicitly bootstrap our coremod.
+tasks.matching { it.name in ['runServer', 'runClient'] }.configureEach {
+    systemProperty 'fml.coreMods.load', 'sculk.core.compatheight.SculkHeightLoadingPlugin'
+}
+apply from: 'gradle/integration.gradle'

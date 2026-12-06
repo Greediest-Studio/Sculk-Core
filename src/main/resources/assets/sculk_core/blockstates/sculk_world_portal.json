@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "axis=z": {
+      "model": "sculk_core:sculk_world_portal_ew"
+    },
+    "axis=x": {
+      "model": "sculk_core:sculk_world_portal_ns"
+    }
+  }
+}
