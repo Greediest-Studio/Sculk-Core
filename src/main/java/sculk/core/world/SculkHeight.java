@@ -8,6 +8,7 @@ public final class SculkHeight {
     public static final int SOURCE_MIN_Y = -64;
     public static final int SOURCE_MAX_Y_EXCLUSIVE = 320;
     public static final int LEGACY_Y_OFFSET = 64;
+    /** Biome-layer boundary and vanilla reference height, never an ocean fill level. */
     public static final int SOURCE_SEA_LEVEL = 65;
     private SculkHeight() { }
 

@@ -1,2 +1,6 @@
 tile.sculk_core.portal.name=幽匿世界传送门
 biome.sculk_core.sculk_depths=幽匿深境
+sculk_core.map.surface=%s（地表）
+sculk_core.map.underground=%s（地下）
+travelerstitles.dimension.sculk_world=幽匿之境
+travelerstitles.dimension.sculk_world.color=a6ffff

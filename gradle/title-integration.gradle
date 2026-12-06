@@ -1,0 +1,47 @@
+if (providers.gradleProperty('titleSmoke').isPresent()) {
+    dependencies { runtimeOnly rfg.deobf(files(providers.gradleProperty('travelersTitlesJar').get())) }
+    sourceSets {
+        titleSmoke {
+            java.srcDir 'src/testTitles/java'
+            resources.srcDir 'src/testTitles/resources'
+            compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+        }
+    }
+    tasks.register('titleSmokeJar', Jar) {
+        dependsOn tasks.named('titleSmokeClasses')
+        from sourceSets.titleSmoke.output
+        archiveFileName = 'sculk-title-smoke-dev.jar'
+        destinationDirectory = layout.buildDirectory.dir('integration/titles')
+    }
+    def reobfType = tasks.named('reobfJar').get().getClass().getSuperclass()
+    tasks.register('reobfTitleSmokeJar', reobfType) {
+        setInputJarFromTask(tasks.named('titleSmokeJar'))
+        def releaseReobf = tasks.named('reobfJar').get()
+        mcVersion.set(releaseReobf.mcVersion)
+        srg.set(releaseReobf.srg)
+        fieldCsv.set(releaseReobf.fieldCsv)
+        methodCsv.set(releaseReobf.methodCsv)
+        exceptorCfg.set(releaseReobf.exceptorCfg)
+        recompMcJar.set(releaseReobf.recompMcJar)
+        referenceClasspath.from(releaseReobf.referenceClasspath, sourceSets.main.output)
+        archiveFileName = 'sculk-title-smoke.jar'
+        destinationDirectory = layout.buildDirectory.dir('integration/titles')
+    }
+    tasks.named('runClient').configure {
+        dependsOn tasks.named('titleSmokeJar')
+        classpath(tasks.named('titleSmokeJar').flatMap { it.archiveFile })
+        def testRoot = layout.buildDirectory.dir('integration/titles').get().asFile
+        workingDir(new File(testRoot, 'run'))
+        systemProperty 'sculk.titleTest.output', new File(testRoot, 'report.json').absolutePath
+        doFirst {
+            new File(testRoot, 'run/config').mkdirs()
+            new File(testRoot, 'run/config/sculk_core.cfg').text = 'client {\n B:verticalBiomeTitleIntegration=true\n}\n'
+            delete new File(testRoot, 'report.json')
+        }
+        doLast {
+            def report = new File(testRoot, 'report.json')
+            if (!report.isFile() || !new groovy.json.JsonSlurper().parse(report).success)
+                throw new GradleException('Title integration failed: ' + report)
+        }
+    }
+}

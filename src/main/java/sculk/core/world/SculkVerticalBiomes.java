@@ -18,6 +18,15 @@ import xy177.farmersfuturedelight.common.world.biome.*;
 public final class SculkVerticalBiomes {
     private SculkVerticalBiomes() { }
     public static boolean owns(World world) { return world != null && world.provider instanceof SculkWorldProvider; }
+    public static boolean surfaceLayer(World world, BlockPos pos) {
+        return owns(world) && pos.getY() >= SculkHeight.seaLevel();
+    }
+    /** Keep FFD's biome zoom inside the chosen layer at its fixed boundary. */
+    public static BlockPos samplePosition(World world, BlockPos pos) {
+        if (!owns(world)) return pos;
+        int y = Math.max(SculkHeight.minY() + 2, Math.min(SculkHeight.seaLevel() - 3, pos.getY()));
+        return y == pos.getY() ? pos : new BlockPos(pos.getX(), y, pos.getZ());
+    }
 
     @SubscribeEvent public static void register(VerticalBiomeRegistrationEvent event) {
         SculkWorldgenRegistry.freezeBiomes();
@@ -32,13 +41,13 @@ public final class SculkVerticalBiomes {
     /** Old AS chunks may contain FFD's Overworld cave palettes; rebuild only that metadata once. */
     @SubscribeEvent(priority=net.minecraftforge.fml.common.eventhandler.EventPriority.HIGHEST)
     public static void migrate(net.minecraftforge.event.world.ChunkDataEvent.Load event) {
-        if(owns(event.getWorld()) && event.getData().getInteger("SculkCoreBiomeLayout")!=1) {
+        if(owns(event.getWorld()) && event.getData().getInteger("SculkCoreBiomeLayout")!=2) {
             event.getData().removeTag("FFDVerticalBiomes");
             event.getData().removeTag("FFDVerticalBiomeVersion");
         }
     }
     @SubscribeEvent public static void saved(net.minecraftforge.event.world.ChunkDataEvent.Save event) {
-        if(owns(event.getWorld())) event.getData().setInteger("SculkCoreBiomeLayout",1);
+        if(owns(event.getWorld())) event.getData().setInteger("SculkCoreBiomeLayout",2);
     }
 
     /** Called at FFD's sampler boundary; its cache, NBT loading and client sync remain authoritative. */

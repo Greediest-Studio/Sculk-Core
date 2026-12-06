@@ -15,6 +15,10 @@ import sculk.core.world.SculkTerrainBuffer;
 public interface WorldgenContribution {
     default void prepare(int chunkX, int chunkZ) { }
     default double densityAdjustment(int localX, int worldY, int localZ) { return 0D; }
+    /** Optional smooth upper terrain slide, in source Y; 320 leaves the original density unchanged.
+     * Must be deterministic from global X/Z, independent of prepare/current chunk and world blocks.
+     */
+    default double terrainCeiling(int blockX, int blockZ) { return 320D; }
     default void surface(SculkTerrainBuffer terrain, Biome[] biomes, SculkModernNoise noise) { }
     /** Cave surfaces and local decorations, after carving and before chunk publication. Source Y coordinates. */
     default void underground(SculkTerrainBuffer terrain, SculkModernNoise noise) { }

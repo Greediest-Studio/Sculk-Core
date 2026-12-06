@@ -26,12 +26,32 @@ def ffdJar = providers.gradleProperty('ffdJar')
 if (!ffdJar.isPresent() || !file(ffdJar.get()).isFile()) {
     throw new GradleException('FFD 1.7.2+ is required. Pass -PffdJar=/path/to/farmers-future-delight-1.7.2.jar')
 }
+def minimapJar = providers.gradleProperty('xaeroMinimapJar')
+def worldmapJar = providers.gradleProperty('xaeroWorldMapJar')
+def titlesJar = providers.gradleProperty('travelersTitlesJar')
+if (!minimapJar.isPresent() || !worldmapJar.isPresent()
+        || !file(minimapJar.get()).isFile() || !file(worldmapJar.get()).isFile()) {
+    throw new GradleException('Compile against Xaero Minimap 25.2.10 and World Map 1.39.12: pass -PxaeroMinimapJar=/path/to.jar and -PxaeroWorldMapJar=/path/to.jar. Neither is required at runtime.')
+}
+if (!titlesJar.isPresent() || !file(titlesJar.get()).isFile()) {
+    throw new GradleException('Compile the optional title integration with -PtravelersTitlesJar=/path/to/TravelersTitles-1.12.2-1.1.0.jar. Traveler\'s Titles is not required at runtime.')
+}
 dependencies {
+    compileOnly 'zone.rong:mixinbooter:9.1'
+    runtimeOnly 'zone.rong:mixinbooter:9.1'
+    // Optional third-party APIs are never bundled. Supply the installed jars to build.
+    compileOnly rfg.deobf(files(minimapJar.get()))
+    compileOnly rfg.deobf(files(worldmapJar.get()))
+    compileOnly rfg.deobf(files(titlesJar.get()))
     compileOnly rfg.deobf(files(ffdJar.get()))
     runtimeOnly rfg.deobf(files(ffdJar.get()))
     runtimeOnly 'com.cleanroommc:strip-latest-forge-requirements:1.0'
 }
-tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    // Only third-party selectors; drawScreen explicitly lists MCP and SRG names.
+    options.compilerArgs += ['-proc:none']
+}
 processResources {
     inputs.property 'version', project.version
     filesMatching('mcmod.info') { expand version: project.version }
@@ -49,3 +69,5 @@ tasks.matching { it.name in ['runServer', 'runClient'] }.configureEach {
     systemProperty 'fml.coreMods.load', 'sculk.core.compatheight.SculkHeightLoadingPlugin'
 }
 apply from: 'gradle/integration.gradle'
+apply from: 'gradle/map-integration.gradle'
+apply from: 'gradle/title-integration.gradle'

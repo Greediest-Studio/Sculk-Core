@@ -18,16 +18,21 @@ world {
 }
 ```
 
-| legacyHeightMode | 实际方块 Y | 海平面 / 渲染地平线 | 地形坐标 |
+| legacyHeightMode | 实际方块 Y | 群系分界线 / 渲染参考高度 | 地形坐标 |
 | --- | --- | --- | --- |
 | false | -64～319 | 65 | 原始噪声坐标 |
 | true | 0～255 | 129 | 原始坐标整体 +64 |
 
-兼容模式不压缩地形；源坐标 192～319 的部分超出容积限制，被裁去。
+兼容模式的基础坐标仍整体 +64；附属可通过 `WorldgenContribution.terrainCeiling(x,z)`
+提供局部山顶上界，Core 在上界前 32 格平滑收低密度，并同步建筑高度查询。
+默认返回源 Y=320，不改变原密度；未提供适配的源 Y=192～319 仍超出兼容容积。
+ASL 仅在兼容模式对辐光轻木森林启用此接口：森林内部上界为源 Y=152（实际 Y=216），
+附近最多约 36 格平滑过渡，给高树和树冠预留空间。低于收低区的密度与地下层保持原样。
 服务端与客户端应使用相同高度配置。首次生成 Core 配置时，会只读导入旧
 `sculks_of_arda.cfg` 的维度 ID 与高度模式；之后以 Core 配置为准。
 旧 AS 传送门方块、维度目录 `DIM737` 和待生成队列名称保留，避免丢失引用。
-新海平面与新增地下铺层只影响新生成地形，已有区块不会搬移或重建。
+65/129 是群系分界线，不是填水高度。维度不生成全局海洋，低洼露天地形保持干燥，
+局部地下含水层仍可生成。地形修改只影响新区块，已有区块不会搬移、抽水或重建。
 旧区块中原来由 FFD 写入的主世界地下群系元数据会单独迁移，不修改其方块。
 
 ## 地表与地下的两个群系层
@@ -36,9 +41,9 @@ world {
   `World.getBiome` 和普通群系地图查询仍指向该层。
 * `UNDERGROUND`：使用 FFD 的 4×4×4 群系单元、调色板、NBT、客户端同步
   与现代群系缩放查询。地下选择同时采样水平与垂直气候参数，多个附属可各自注册。
-* 地下层上界为 `min(源海平面 - 8, 原始地表高度 - 12)`；低于此界才进入地下层。
-  源海平面固定 65，兼容模式所有位置加 64。此规则避免把露天低谷直接当成地下。
-  FFD 的群系缩放会使群系边界有自然变化。
+* 地下层上界固定为源坐标 65，兼容模式为实际 Y=129；低于分界线属于地下层，
+  等于或高于分界线属于地表层，与当地地形高度无关。FFD 的群系缩放在各层内部生效，
+  不跨越这一固定分界线。旧区块的群系元数据会迁移到新分层规则。
 * 刷怪使用立体群系查询；AS 氛围粒子也使用客户端收到的立体群系。
   没有附属时 Core 提供中性幽匿群系，仍可用 `/sculk_world` 进入。
 
@@ -84,6 +89,15 @@ Core 复用 FFD 存储和同步，仅在自己的世界中替换其群系采样�
 
 ## 材料和配方共用
 
+幽匿维度的区块装饰与邻区准备共用每刻 4～20 毫秒的自适应预算，依据上一刻
+其他服务端工作的耗时调整，以 40 毫秒为目标留出余量；首次默认 8 毫秒。
+这不是严格的 tick 上限，单个完整任务可能超出预算。外部维度装饰仍使用 8 毫秒预算。
+玩家移动后按当前距离优先处理最近的可见区块，避免旧的远处边界占住处理顺序。
+首次发送前会等待所有能写入该区块的源任务完成；缺少的邻区按每刻至多两个补齐，
+补邻区与装饰共用预算，补出的区块不递归扩展生成范围。装饰不主动加载邻区，
+未完成任务继续写入存档。玩家尚未收到的区块不逐方块发送更新，仍保留光照和方块实体初始化。
+
+
 `SculkMaterials.register(semanticId, oreName, providerId, stack)` 显式登记等价材料；
 `ingredient` 返回矿物词典原料，`output` 返回选定提供方的副本，
 `prefer` 可在注册冻结前指定输出提供方。
@@ -112,18 +126,19 @@ Core 的生成器代码从本项目现有 ASL 实现拆出，沿用本项目许�
 构建使用 Java 25 运行 Gradle，自动获取 Java 8 编译工具链，发布 Java 8 字节码。
 
 ```powershell
-.\gradlew.bat '-PffdJar=D:/path/to/farmers-future-delight-1.7.2.jar' build
+.\gradlew.bat '-PffdJar=D:/path/to/farmers-future-delight-1.7.2.jar' '-PxaeroMinimapJar=D:/path/to/Xaeros_Minimap_25.2.10_Forge_1.12.jar' '-PxaeroWorldMapJar=D:/path/to/XaerosWorldMap_1.39.12_Forge_1.12.jar' '-PtravelersTitlesJar=D:/path/to/TravelersTitles-1.12.2-1.1.0.jar' build
 ```
 
 发布文件为 `build/libs/sculk_core-1.0.0.jar`，另有开发 JAR 与源码 JAR。
-Core 编译和运行只依赖 Forge/FFD，不需要 ASL 源码、ASL 仓库或 GeckoLib。
+Core 运行依赖 Forge/FFD，不需要 ASL 源码、ASL 仓库或 GeckoLib。
+编译时还需要上面的两个 Xaero JAR 和 Traveler's Titles JAR（仅用于可选集成的接口，不打包，也不是运行前置）。
 实际游戏安装发布 JAR，不安装 `-dev`、`-sources`。
 
 ASL 在自己的仓库中通过 `-PsculkCoreJar=/path/to/sculk_core-1.0.0.jar` 引用本产物，
 不包含 Core 源码，也不会触发 Core 构建。修改 Core 后，先重新构建 Core，再构建 ASL。
 保持两个仓库为同级的 `Sculk-Core` 与 `Arda-s-Sculks-Legacy` 时，ASL 会默认读取上述发布路径。
 
-隔离服务端回归（所有命令仍需 `-PffdJar=...`）：
+隔离服务端回归（所有命令仍需 `-PffdJar=...`、`-PxaeroMinimapJar=...`、`-PxaeroWorldMapJar=...` 和 `-PtravelersTitlesJar=...`）：
 
 ```powershell
 # Core 单独运行
@@ -139,3 +154,76 @@ ASL 在自己的仓库中通过 `-PsculkCoreJar=/path/to/sculk_core-1.0.0.jar` �
 省略则测试现代高度。分层测试验证同一 X/Z 随 Y 改变的两个地下群系。
 真实客户端的 ASL 进出维度回归仍在 ASL 仓库运行：
 `-PdimensionClientSmoke -PlegacyHeightMode=true runClient`。
+
+## 可选：Xaero 立体群系文字
+
+在 `config/sculk_core.cfg` 中设置，修改后重启客户端：
+
+```text
+client {
+    B:verticalBiomeMapIntegration=true
+}
+```
+
+默认开启，关闭时不加载地图 Mixins。开启需 MixinBooter 9.1+ 或 Cleanroom（自带支持），
+以及 Xaero 自身的群系文字显示开关。支持本次验证的 Minimap 25.2.10 / World Map 1.39.12。
+两个地图独立检测，均为可选安装；服务端不加载地图代码。
+
+启用时显示两行：普通二维群系加“（地表）”，立体群系加“（地下）”。
+包括 Core 的现代/兼容高度、FFD 现代高度世界、Deep Caves 及现代下界的立体群系。
+Core 地表时查询分界线下方；FFD 地表时向下寻找最近的地下群系；
+地下时按玩家当前高度查询。深洞物理高度偏移由 FFD API 处理，不重复平移。
+大地图使用鼠标所在 X/Z 和玩家当前 Y；查看其他维度、其他地图或未加载区块时保留单行。
+只读取已同步的客户端数据；没有独立地下群系或数据尚未到达时显示 `None`，不猜测群系。
+查询缓存最多 64 个位置，半秒过期，不请求区块生成。
+
+英文注册路径如 `sculk_plains` 显示为 `Sculk Plains`；已有显示名和本地化文字保留。
+地下群系固定使用英文注册路径转成的显示名称，不随客户端语言切换。
+例如 `lush_caves` 显示为 `Lush Caves`。资源包仍可覆盖地表／地下后缀。
+
+真实 Xaero JAR 的隔离客户端测试：上述构建参数加 `-PmapSmoke runClient`。
+报告为 `build/integration/maps/report.json`，测试代码不打包进发布文件。
+
+## 可选：Traveler's Titles 立体群系提示
+
+`sculk_core.cfg` 的 `client` 分类增加 `B:verticalBiomeTitleIntegration=true`，
+默认开启，独立于小地图选项，修改后重启。启用需要 Traveler's Titles 1.12.2-1.1.0
+和 MixinBooter 9.1+ / Cleanroom；没有安装标题模组时不会加载此 Mixin。
+
+注入参考了 [Traveler's Titles](https://github.com/astryxion/Travelers-Titles)
+提交 `15c373c323406247b418e2fdf5d60678d63d2d9e` 的标题缓存、渲染与更新逻辑，
+实际入口针对 1.12.2 JAR 的 `TitleRenderManager.updateBiomeTitle`，不打包该模组代码。
+
+* Core：脚底高度 `Y >= 65` 为地表，低于 65 为地下；兼容高度模式分界为 129。
+* FFD 现代主世界、深洞、现代下界：按脚下实际 X/Y/Z 查询已同步的 FFD 立体群系。
+  深洞高度偏移由 FFD 处理；高于海平面的洞穴也按其实际群系显示。
+* 没有立体群系的维度保持 Traveler's Titles 原有行为。
+
+群系变化时按 TT 冷却时间触发提示。地表／地下切换会清除群系历史，以允许返程提示；
+同层仍遵守最近群系缓存大小。断线或切换世界清除本次查询的群系状态。
+只查询玩家实际位置，不向下搜索尚未进入的洞穴，不加载或生成新区块。
+Core 地下数据尚未到达时等待同步；FFD 没有独立立体群系时回退到二维群系。
+
+维度标题不随高度改变，幽匿维度始终沿用原键；群系使用标准 TT 键：
+
+```properties
+travelerstitles.dimension.sculk_world=幽匿之境
+travelerstitles.dimension.sculk_world.color=a6ffff
+travelerstitles.biome.farmers_future_delight.lush_caves=繁茂洞穴
+travelerstitles.biome.farmers_future_delight.lush_caves.color=647233
+travelerstitles.biome.sculks_of_arda.sculk_caverns=幽匿洞窟
+travelerstitles.biome.sculks_of_arda.sculk_caverns.color=066a6d
+```
+
+此前的 `sculk_core.dimension_title.*` 分层维度键已停用。
+群系名称和颜色优先读取 TT 覆盖，其次读取群系自身翻译和颜色，
+最后回退到英文显示名和 TT 默认颜色。FFD 立体群系使用独立注册 ID 缓存，
+不会将它们混入原模组的 `List<Biome>`，避免未注册为 Forge Biome 的洞穴造成类型错误。
+
+保留 Traveler's Titles 的群系标题开关、冷却、动画、字体、音效和注册 ID 黑名单。
+实际洞穴群系可在屋顶下弹出；地表群系仍遵守 `Only Update At Surface`。
+维度标题、维度黑名单及路标覆盖群系标题的优先级沿用 TT 原逻辑。
+
+隔离客户端回归：上述构建参数加 `-PtitleSmoke runClient`。
+发布映射测试模组：`-PtitleSmoke reobfTitleSmokeJar`（测试产物不随 Core 发布）。
+报告位于 `build/integration/titles/report.json`。

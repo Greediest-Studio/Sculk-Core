@@ -17,6 +17,21 @@ public final class SculkVerticalBiomeTransformer implements IClassTransformer {
         if(world==null) throw new IllegalStateException("FFD vertical biome supported predicate missing");
         int samples=0;
         for(MethodNode method:node.methods) {
+            if(method.name.equals("getBiome")) {
+                String position=Type.getArgumentTypes(method.desc)[1].getDescriptor();
+                String biome=Type.getReturnType(method.desc).getInternalName();
+                InsnList guard=new InsnList();LabelNode below=new LabelNode();
+                guard.add(new VarInsnNode(Opcodes.ALOAD,0));guard.add(new VarInsnNode(Opcodes.ALOAD,1));
+                guard.add(new MethodInsnNode(Opcodes.INVOKESTATIC,HOOK,"surfaceLayer","("+world+position+")Z",false));
+                guard.add(new JumpInsnNode(Opcodes.IFEQ,below));
+                guard.add(new FieldInsnNode(Opcodes.GETSTATIC,biome,"NONE","L"+biome+";"));
+                guard.add(new InsnNode(Opcodes.ARETURN));
+                guard.add(below);guard.add(new FrameNode(Opcodes.F_SAME,0,null,0,null));
+                guard.add(new VarInsnNode(Opcodes.ALOAD,0));guard.add(new VarInsnNode(Opcodes.ALOAD,1));
+                guard.add(new MethodInsnNode(Opcodes.INVOKESTATIC,HOOK,"samplePosition","("+world+position+")"+position,false));
+                guard.add(new VarInsnNode(Opcodes.ASTORE,1));
+                method.instructions.insert(guard);
+            }
             if(method.name.equals("supported")) {
                 InsnList guard=new InsnList();LabelNode original=new LabelNode();
                 guard.add(new VarInsnNode(Opcodes.ALOAD,0));

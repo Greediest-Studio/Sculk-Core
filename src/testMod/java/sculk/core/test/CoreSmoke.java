@@ -87,6 +87,7 @@ public final class CoreSmoke {
                 }
             }
             require(solids>0 && air>0,"Real density terrain has solids and cavities");
+            report.add("terrainSemantics",TerrainSemanticsChecks.run(world));
             if(!coreOnly) {
                 require(!generator.getPossibleCreatures(net.minecraft.entity.EnumCreatureType.MONSTER,cave).isEmpty(),"AS cavern spawns present");
                 int caveBlocks=0,plants=0;
@@ -103,6 +104,8 @@ public final class CoreSmoke {
                 report.addProperty("caveFloors",caveBlocks);report.addProperty("cavePlants",plants);
             }
             require(!generator.isInsideStructure(world,"EldritchSpire",new BlockPos(0,64,0)),"Foreign structure identity stays false");
+            report.add("populationPersistence",PopulationPersistenceChecks.run(world));
+            if(!coreOnly) report.add("mountainCeilings",MountainCeilingChecks.run(world));
             BlockPos origin=new BlockPos(0,80,0);
             WorldServer surface=server.getWorld(0);
             IBlockState frame=CoreWorldData.state("minecraft:reinforced_deepslate");

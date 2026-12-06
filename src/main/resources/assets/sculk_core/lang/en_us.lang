@@ -1,2 +1,6 @@
 tile.sculk_core.portal.name=Sculk World Portal
 biome.sculk_core.sculk_depths=Sculk Depths
+sculk_core.map.surface=%s (Surface)
+sculk_core.map.underground=%s (Underground)
+travelerstitles.dimension.sculk_world=Sculk World
+travelerstitles.dimension.sculk_world.color=a6ffff

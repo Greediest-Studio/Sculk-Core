@@ -126,10 +126,11 @@ public final class SculkBiomeProvider extends BiomeProvider {
         return climateBiome(underground,x>>2<<2,sourceY>>2<<2,z>>2<<2);
     }
     public int undergroundCeiling(int x,int z) {
-        int terrainTop=noise.height(x>>2<<2,z>>2<<2);
-        return Math.min(SculkHeight.SOURCE_SEA_LEVEL-8,terrainTop-12);
+        return SculkHeight.SOURCE_SEA_LEVEL;
     }
-    public boolean isUnderground(int x,int sourceY,int z) { return sourceY<undergroundCeiling(x,z); }
+    public boolean isUnderground(int x,int sourceY,int z) {
+        return sourceY<SculkHeight.SOURCE_SEA_LEVEL;
+    }
     public Biome biomeAtSource(int x,int sourceY,int z) {
         return isUnderground(x,sourceY,z) ? undergroundBiome(x,sourceY,z) : surfaceBiome(x,z);
     }

@@ -48,7 +48,16 @@ public final class SculkModernNoise {
         }
         return result;
     }
-    public int height(int x, int z) { return chunk(x >> 4, z >> 4).height(x & 15, z & 15); }
+    public int height(int x, int z) {
+        Context context = contexts.get();
+        long key = ((long) x << 32) ^ (z & 0xffffffffL);
+        Integer result = context.heights.get(key);
+        if (result == null) {
+            result = chunk(x >> 4, z >> 4).height(x & 15, z & 15);
+            context.heights.put(key, result);
+        }
+        return result;
+    }
     /** Highest retained solid noise block; removed islands cannot become a false ceiling. */
     public int heightBelow(int x, int z, int sourceMaxYExclusive) {
         return chunk(x >> 4, z >> 4).heightBelow(x & 15, z & 15, sourceMaxYExclusive);
@@ -75,6 +84,9 @@ public final class SculkModernNoise {
         final Map<Long, double[]> nodes = bounded(32768);
         final Map<Long, Integer> preliminary = bounded(32768);
         final Map<Long, ChunkNoise> chunks = bounded(64);
+        // Biome/ore queries need only the final column height. Keep these small
+        // results after structure planning evicts the much larger density grids.
+        final Map<Long, Integer> heights = bounded(32768);
         Context(long seed) {
             data = new FFDModernWorldgenData(seed, 32768);
             JsonObject settings = CoreWorldData.settings();

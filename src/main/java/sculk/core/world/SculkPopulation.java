@@ -24,14 +24,19 @@ import xy177.farmersfuturedelight.api.WaterloggedBlockApi;
 /**
  * Decoration must not ask the chunk provider to generate its own neighbours.
  * Keep whole source-chunk jobs until their support area has actually loaded,
- * including across a save/reload. No feature is clipped at an unloaded border.
+ * including across a save/reload. Player requests prepare a bounded halo before
+ * publication; decoration itself never generates neighbours recursively.
  */
 @Mod.EventBusSubscriber(modid = "sculk_core")
 public final class SculkPopulation extends WorldSavedData {
     private static final long TICK_BUDGET_NANOS = 8_000_000L;
+    private static long serverTickStarted, coreWorkThisTick;
+    private static long availableCoreBudget = TICK_BUDGET_NANOS;
     private final Map<Long, Job> pending = new LinkedHashMap<>();
     private final ArrayDeque<Long> checks = new ArrayDeque<>();
     private final Set<Long> scheduled = new HashSet<>();
+    private final Set<Long> requested = new LinkedHashSet<>();
+    private final Map<Long, Long> supportExpiry = new HashMap<>();
     private boolean initialized;
     private long deferredDeadline;
     private boolean deferredProgress;
@@ -59,7 +64,6 @@ public final class SculkPopulation extends WorldSavedData {
             data.markDirty();
         }
         data.schedule(key);
-        data.drain((WorldServer) world, true);
     }
 
     private void schedule(long key) {
@@ -77,9 +81,23 @@ public final class SculkPopulation extends WorldSavedData {
         if (!event.getWorld().isRemote && event.getWorld() instanceof WorldServer) {
             SculkPopulation data = get(event.getWorld());
             data.nearby(event.getChunk().x, event.getChunk().z);
-            // Finish newly unlocked work while the chunk is still in the
-            // provider's loading path, before PlayerChunkMap can send it.
-            data.drain((WorldServer) event.getWorld(), true);
+            // Loading only wakes jobs. Running a full decoration here bypassed
+            // the tick budget once for every chunk loaded by PlayerChunkMap.
+        }
+    }
+
+    @SubscribeEvent
+    public static void serverTick(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.START) {
+            serverTickStarted = System.nanoTime();
+            coreWorkThisTick = 0;
+        } else if (serverTickStarted != 0) {
+            long otherWork = Math.max(0, System.nanoTime() - serverTickStarted - coreWorkThisTick);
+            // Leave 10ms of a 50ms tick for variance/network work. Large view
+            // distances must not be restricted to one decoration job per tick
+            // while the server is otherwise idle. Cap bursts at 20ms and back
+            // off to 4ms when the rest of the pack already consumes the tick.
+            availableCoreBudget = Math.max(4_000_000L, Math.min(20_000_000L, 40_000_000L - otherWork));
         }
     }
 
@@ -87,13 +105,17 @@ public final class SculkPopulation extends WorldSavedData {
     public static void tick(TickEvent.WorldTickEvent event) {
         if (event.phase == TickEvent.Phase.START && !event.world.isRemote && event.world instanceof WorldServer) {
             SculkPopulation data = get(event.world);
-            data.deferredDeadline = System.nanoTime() + TICK_BUDGET_NANOS;
+            long start = System.nanoTime();
+            boolean core = event.world.provider instanceof SculkWorldProvider;
+            data.deferredDeadline = start + (core ? availableCoreBudget : TICK_BUDGET_NANOS);
             data.deferredProgress = false;
-            data.drain((WorldServer) event.world, false);
+            data.prepareVisible((WorldServer) event.world);
+            data.drain((WorldServer) event.world);
+            if (core) coreWorkThisTick += System.nanoTime() - start;
         }
     }
 
-    private void drain(WorldServer world, boolean inline) {
+    private void drain(WorldServer world) {
         if (ACTIVE.get() != null) return;
         if (deferredDeadline == 0L) deferredDeadline = System.nanoTime() + TICK_BUDGET_NANOS;
         if (!initialized) {
@@ -102,13 +124,10 @@ public final class SculkPopulation extends WorldSavedData {
             // live chunks, never a scan of all historically pending borders.
             for (Chunk chunk : world.getChunkProvider().getLoadedChunks()) nearby(chunk.x, chunk.z);
         }
-        int completed = 0;
-        // Inline work belongs to the provider's existing chunk-generation
-        // budget: finish at most one whole job per load/enqueue callback.
-        // All background and first-packet attempts share ONE deferred budget
-        // and ONE guaranteed-progress allowance for this world tick.
-        for (int examined = 0; examined < 128 && (!inline || completed == 0) && !checks.isEmpty()
-                && (inline || !deferredProgress || System.nanoTime() < deferredDeadline); examined++) {
+        // Halo generation and decoration share one budget and one guaranteed
+        // progress allowance. A whole job is atomic and may exceed the budget.
+        for (int examined = 0; examined < 128 && !checks.isEmpty()
+                && (!deferredProgress || System.nanoTime() < deferredDeadline); examined++) {
             long key = checks.removeFirst();
             scheduled.remove(key);
             Job job = pending.get(key);
@@ -128,8 +147,7 @@ public final class SculkPopulation extends WorldSavedData {
                 } else sculk.core.api.SculkWorldgenRegistry.decorateExternal(world, random, x, z);
                 pending.remove(key);
                 markDirty();
-                completed++;
-                if (!inline) deferredProgress = true;
+                deferredProgress = true;
             } finally {
                 ACTIVE.remove();
                 BlockFalling.fallInstantly = falling;
@@ -148,18 +166,91 @@ public final class SculkPopulation extends WorldSavedData {
         if (!(world instanceof WorldServer) || !(world.provider instanceof SculkWorldProvider)) return true;
         SculkPopulation data = get(world);
         if (ACTIVE.get() != null) return false;
-        // Neighbouring source jobs can write into this target. Finish all
-        // ready ones, not just the target's own job. Never generate a missing
-        // halo here: unloaded exploration borders retain their saved jobs.
-        for (int x = chunk.x - 2; x <= chunk.x + 1; x++) for (int z = chunk.z - 2; z <= chunk.z + 1; z++) {
+        if (data.completeForSend((WorldServer) world, chunk.x, chunk.z)) return true;
+        data.requested.add(ChunkPos.asLong(chunk.x, chunk.z));
+        return false;
+    }
+
+    private boolean completeForSend(WorldServer world, int chunkX, int chunkZ) {
+        // Absence from pending does NOT mean complete when a neighbouring
+        // source chunk has not yet reached vanilla's populate phase.
+        for (int x = chunkX - 2; x <= chunkX + 1; x++) for (int z = chunkZ - 2; z <= chunkZ + 1; z++) {
             long key = ChunkPos.asLong(x, z);
-            Job job = data.pending.get(key);
-            if (job == null || ready((WorldServer) world, x, z) == null) continue;
-            data.schedule(key);
-            data.drain((WorldServer) world, false);
-            if (data.pending.containsKey(key)) return false;
+            Chunk source = world.getChunkProvider().loadedChunks.get(key);
+            if (source == null || !source.isTerrainPopulated() || pending.containsKey(key)) return false;
         }
         return true;
+    }
+
+    private void prepareVisible(WorldServer world) {
+        long time = world.getTotalWorldTime();
+        // Only player-requested chunks acquire support; support chunks never
+        // recursively request their own halos. Expire them after five seconds
+        // so adjacent requests can reuse them without retaining explored worlds.
+        Iterator<Map.Entry<Long, Long>> expires = supportExpiry.entrySet().iterator();
+        while (expires.hasNext()) {
+            Map.Entry<Long, Long> entry = expires.next();
+            if (entry.getValue() > time) continue;
+            long key = entry.getKey();
+            if (world.getPlayerChunkMap().getEntry((int) key, (int) (key >>> 32)) == null) {
+                Chunk support = world.getChunkProvider().loadedChunks.get(key);
+                if (support != null) world.getChunkProvider().queueUnload(support);
+            }
+            expires.remove();
+        }
+        Iterator<Long> requests = requested.iterator();
+        Long closest = null;
+        double closestDistance = Double.MAX_VALUE;
+        while (requests.hasNext()) {
+            long target = requests.next();
+            int cx = (int) target, cz = (int) (target >>> 32);
+            net.minecraft.server.management.PlayerChunkMapEntry entry = world.getPlayerChunkMap().getEntry(cx, cz);
+            if (entry == null || entry.isSentToPlayers() || !entry.hasPlayerMatching(player -> true)
+                    || completeForSend(world, cx, cz)) {
+                requests.remove();
+                continue;
+            }
+            double distance = entry.getClosestPlayerDistance();
+            if (distance < closestDistance) { closest = target; closestDistance = distance; }
+        }
+        // Player movement invalidates insertion order. Finish the nearest
+        // visible chunk before spending the budget on an old distant border.
+        if (closest != null) {
+            int cx = (int) (long) closest, cz = (int) (closest >>> 32);
+            int loaded = 0;
+            boolean missing = false;
+            // Sixteen influencing jobs each require a 4x4 support area: their
+            // union is exactly this 7x7 halo. Generate at most two chunks/tick,
+            // sharing the decoration deadline (one operation may overrun it).
+            for (int x = cx - 3; x <= cx + 3; x++) for (int z = cz - 3; z <= cz + 3; z++) {
+                long key = ChunkPos.asLong(x, z);
+                Chunk support = world.getChunkProvider().getLoadedChunk(x, z);
+                if (support == null) {
+                    if (loaded >= 2 || (deferredProgress && System.nanoTime() >= deferredDeadline)) {
+                        missing = true;
+                        continue;
+                    }
+                    support = world.getChunkProvider().provideChunk(x, z);
+                    loaded++;
+                    deferredProgress = true;
+                    if (world.getPlayerChunkMap().getEntry(x, z) == null) supportExpiry.put(key, time + 100);
+                }
+                if (supportExpiry.containsKey(key)) supportExpiry.put(key, time + 100);
+            }
+            if (!missing) {
+                for (int x = cx - 2; x <= cx + 1; x++) for (int z = cz - 2; z <= cz + 1; z++) {
+                    Chunk source = world.getChunkProvider().getLoadedChunk(x, z);
+                    if (!source.isTerrainPopulated()) source.populate(world.getChunkProvider(), world.getChunkProvider().chunkGenerator);
+                    long key = ChunkPos.asLong(x, z);
+                    if (pending.containsKey(key)) {
+                        if (scheduled.add(key)) checks.addFirst(key);
+                        else { checks.remove(key); checks.addFirst(key); }
+                    }
+                }
+            }
+            // Work on one target at a time; a large view distance cannot spend
+            // a separate generation budget for each first-packet request.
+        }
     }
 
     private static Access ready(WorldServer world, int chunkX, int chunkZ) {
@@ -244,12 +335,16 @@ public final class SculkPopulation extends WorldSavedData {
         private final int chunkX, chunkZ;
         private final Chunk[] chunks;
         private final int[] storageIndices;
+        private final int[] updateFlags;
         Access(World world, int chunkX, int chunkZ, Chunk[] chunks) {
             this.world = world; this.chunkX = chunkX; this.chunkZ = chunkZ; this.chunks = chunks;
             minimumY = CoreWorldData.minY(world); maximumY = CoreWorldData.maxY(world);
             storageIndices = new int[(maximumY - minimumY + 15) >> 4];
             for (int section = 0; section < storageIndices.length; section++)
                 storageIndices[section] = xy177.farmersfuturedelight.core.FFDHeightHooks.storageIndex(minimumY + (section << 4), world);
+            updateFlags = chunks == null ? null : new int[chunks.length];
+            if (chunks != null) for (int index = 0; index < chunks.length; index++)
+                updateFlags[index] = updateFlags(chunks[index]);
         }
         public boolean validHeight(int y) { return y > minimumY && y < maximumY - 1; }
         private Chunk chunk(int x, int z) {
@@ -278,9 +373,20 @@ public final class SculkPopulation extends WorldSavedData {
         }
         public void set(BlockPos position, IBlockState state) {
             if (!validHeight(position.getY())) return;
-            chunk(position.getX(), position.getZ());
+            Chunk target = chunk(position.getX(), position.getZ());
+            int cx = target.x - chunkX, cz = target.z - chunkZ;
+            int flags = updateFlags != null && cx >= 0 && cx < 4 && cz >= 0 && cz < 4
+                    ? updateFlags[cx * 4 + cz] : updateFlags(target);
             // Keep ordinary lighting and tile initialization. Bit 16 suppresses observers.
-            world.setBlockState(position, state, 2 | 16);
+            // Unsent chunks arrive as a complete packet; per-block network
+            // notifications for them do no useful work (especially in packs).
+            world.setBlockState(position, state, flags);
+        }
+        private int updateFlags(Chunk chunk) {
+            if (!(world instanceof WorldServer)) return 2 | 16;
+            net.minecraft.server.management.PlayerChunkMapEntry entry =
+                    ((WorldServer) world).getPlayerChunkMap().getEntry(chunk.x, chunk.z);
+            return entry != null && entry.isSentToPlayers() ? 2 | 16 : 16;
         }
     }
 
@@ -297,6 +403,7 @@ public final class SculkPopulation extends WorldSavedData {
 
     @Override public void readFromNBT(NBTTagCompound data) {
         pending.clear(); checks.clear(); scheduled.clear(); initialized = false;
+        requested.clear(); supportExpiry.clear();
         deferredDeadline = 0L; deferredProgress = false;
         NBTTagList list = data.getTagList("Pending", 10);
         for (int index = 0; index < list.tagCount(); index++) {

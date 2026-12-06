@@ -13,3 +13,12 @@
 .classpath
 .project
 *.launch
+/tool/
+/tools/
+/.vscode/
+__pycache__/
+*.py[cod]
+*.hprof
+*.jfr
+hs_err_pid*.log
+replay_pid*.log

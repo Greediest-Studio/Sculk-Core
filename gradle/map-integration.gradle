@@ -1,0 +1,51 @@
+// Runs against the real optional map jars, with synthetic synced client palettes.
+if (providers.gradleProperty('mapSmoke').isPresent()) {
+    dependencies {
+        runtimeOnly rfg.deobf(files(providers.gradleProperty('xaeroMinimapJar').get()))
+        runtimeOnly rfg.deobf(files(providers.gradleProperty('xaeroWorldMapJar').get()))
+    }
+    sourceSets {
+        mapSmoke {
+            java.srcDir 'src/testMap/java'
+            compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+        }
+    }
+    tasks.register('mapSmokeJar', Jar) {
+        dependsOn tasks.named('mapSmokeClasses')
+        from sourceSets.mapSmoke.output
+        archiveFileName = 'sculk-map-smoke-dev.jar'
+        destinationDirectory = layout.buildDirectory.dir('integration/maps')
+    }
+    def reobfType = tasks.named('reobfJar').get().getClass().getSuperclass()
+    tasks.register('reobfMapSmokeJar', reobfType) {
+        setInputJarFromTask(tasks.named('mapSmokeJar'))
+        def releaseReobf = tasks.named('reobfJar').get()
+        mcVersion.set(releaseReobf.mcVersion)
+        srg.set(releaseReobf.srg)
+        fieldCsv.set(releaseReobf.fieldCsv)
+        methodCsv.set(releaseReobf.methodCsv)
+        exceptorCfg.set(releaseReobf.exceptorCfg)
+        recompMcJar.set(releaseReobf.recompMcJar)
+        referenceClasspath.from(releaseReobf.referenceClasspath, sourceSets.main.output)
+        archiveFileName = 'sculk-map-smoke.jar'
+        destinationDirectory = layout.buildDirectory.dir('integration/maps')
+    }
+    tasks.named('runClient').configure {
+        dependsOn tasks.named('mapSmokeClasses')
+        classpath(sourceSets.mapSmoke.output)
+        def testRoot = layout.buildDirectory.dir('integration/maps').get().asFile
+        workingDir(new File(testRoot, 'run'))
+        systemProperty 'sculk.mapTest.output', new File(testRoot, 'report.json').absolutePath
+        systemProperty 'mixin.debug.export', 'true'
+        doFirst {
+            new File(testRoot, 'run/config').mkdirs()
+            new File(testRoot, 'run/config/sculk_core.cfg').text = 'client {\n B:verticalBiomeMapIntegration=true\n}\n'
+            delete new File(testRoot, 'report.json')
+        }
+        doLast {
+            def report = new File(testRoot, 'report.json')
+            if (!report.isFile() || !new groovy.json.JsonSlurper().parse(report).success)
+                throw new GradleException('Map integration failed: ' + report)
+        }
+    }
+}

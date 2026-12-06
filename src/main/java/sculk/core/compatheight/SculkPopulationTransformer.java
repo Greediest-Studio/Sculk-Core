@@ -74,7 +74,7 @@ public final class SculkPopulationTransformer implements IClassTransformer {
 
     private static byte[] unsupported(byte[] bytes, String reason) {
         LogManager.getLogger("Sculk Core Population").warn(
-                "Skipping optional first-packet decoration guard ({}); retaining chunk sender and inline decoration", reason);
+                "Skipping optional first-packet decoration guard ({}); retaining chunk sender and deferred decoration", reason);
         return bytes;
     }
 }

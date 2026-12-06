@@ -30,6 +30,14 @@ public final class SculkCore {
         File path=new File(event.getModConfigurationDirectory(),"sculk_core.cfg");
         boolean first=!path.exists();
         Configuration config=new Configuration(path); config.load();
+        sculk.core.compatmap.MapBiomeSettings.enabled=config.getBoolean("verticalBiomeMapIntegration","client",true,
+                "Show surface and underground biome lines in Xaero's Minimap and World Map when biome text is enabled. Client only; restart after changes. Requires MixinBooter 9.1+ or Cleanroom. Includes FFD Deep Caves and modern vertical biomes.");
+        sculk.core.compattitles.TitleRegionSettings.enabled=config.getBoolean("verticalBiomeTitleIntegration","client",true,
+                "Query actual 3D biomes for Traveler's Titles biome notifications, including FFD caves. Dimension titles do not change with height. Client only; restart after changes. Requires MixinBooter 9.1+ or Cleanroom. Cave biome titles bypass Only Update At Surface; enable switches, cooldown, colors and blacklist remain effective.");
+        if ((sculk.core.compatmap.MapBiomeSettings.enabled || sculk.core.compattitles.TitleRegionSettings.enabled)
+                && !net.minecraftforge.fml.common.Loader.isModLoaded("mixinbooter")
+                && !net.minecraftforge.fml.common.Loader.isModLoaded("cleanroom"))
+            event.getModLog().warn("Vertical biome UI integration requires MixinBooter 9.1+ or Cleanroom; the current loader may not load its mixins.");
         // Import only on first creation. Core becomes the sole authority thereafter.
         int previousId=737; boolean previousHeight=false;
         File previous=new File(event.getModConfigurationDirectory(),"sculks_of_arda.cfg");

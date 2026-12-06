@@ -7,7 +7,7 @@ import xy177.farmersfuturedelight.common.world.noise.FFDXoroshiroRandom;
 import xy177.farmersfuturedelight.common.world.terrain.FFDModernWorldgenData;
 import xy177.farmersfuturedelight.common.world.terrain.FFDNoiseRouter;
 
-/** Modern pressure aquifers with the source dimension's configurable global sea. */
+/** Local underground pressure aquifers, with no global ocean fill. */
 public final class SculkAquifer {
     private static final int DRY = -4064;
     private static final int[][] SURFACE_CHECKS = {{0,0},{-2,-1},{-1,-1},{0,-1},{1,-1},{-3,0},{-2,0},{-1,0},{1,0},{-2,1},{-1,1},{0,1},{1,1}};
@@ -19,15 +19,19 @@ public final class SculkAquifer {
     private final int[] cellX, cellY, cellZ;
     private final boolean[] located;
     private final Status[] statuses;
+    private final int[] terrainHeights = new int[256];
     private final int[] nearest = new int[4], distances = new int[4];
     private boolean schedule;
     private double barrier;
 
-    SculkAquifer(SculkModernNoise noise, int chunkX, int chunkZ, int seaLevel, IBlockState fluid) {
+    SculkAquifer(SculkModernNoise noise, int chunkX, int chunkZ, IBlockState fluid) {
         this.noise = noise;
+        Arrays.fill(terrainHeights, Integer.MIN_VALUE);
         FFDModernWorldgenData data = noise.data();
         router = data.router(); random = data.positionalFactory("minecraft:aquifer");
-        water = new Status(seaLevel, fluid);
+        // The world's 65/129 reference height divides biome layers. It is not
+        // a water table: globally connected low terrain must remain dry.
+        water = new Status(DRY, fluid);
         minX = Math.floorDiv((chunkX << 4) - 5, 16); minZ = Math.floorDiv((chunkZ << 4) - 5, 16);
         width = Math.floorDiv((chunkX << 4) + 10, 16) + 2 - minX;
         depth = Math.floorDiv((chunkZ << 4) + 10, 16) + 2 - minZ;
@@ -49,6 +53,10 @@ public final class SculkAquifer {
     IBlockState substance(int x, int y, int z, double density) {
         schedule = false;
         if (density > 0D) return null;
+        int column = (x & 15) + (z & 15) * 16;
+        if (terrainHeights[column] == Integer.MIN_VALUE) terrainHeights[column] = noise.height(x, z);
+        // Aquifers may fill sealed cavities, never open space above the terrain.
+        if (y > terrainHeights[column]) return Blocks.AIR.getDefaultState();
         Status global = global(y);
         if (y > skipAbove || global.type.getBlock() == Blocks.LAVA) return global.at(y);
         Arrays.fill(distances, Integer.MAX_VALUE);

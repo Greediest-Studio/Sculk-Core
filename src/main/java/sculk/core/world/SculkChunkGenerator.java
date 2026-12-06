@@ -39,24 +39,48 @@ public final class SculkChunkGenerator implements IChunkGenerator {
         contributions = sculk.core.api.SculkWorldgenRegistry.create(world,this);
     }
     public int height(int x, int z) {
+        double ceiling = terrainCeiling(x,z);
+        if (ceiling < SculkModernNoise.MAX_Y) {
+            SculkModernNoise.ChunkNoise.Column column = noise.chunk(x>>4,z>>4).column(x&15,z&15);
+            for (int y=Math.min(SculkHeight.toSourceY(SculkHeight.maxYExclusive())-1,(int)Math.ceil(ceiling)); y>=-64; y--)
+                if (upperDensity(column.density(y),y,ceiling)>0D) return SculkHeight.toWorldY(y);
+            return SculkHeight.toWorldY(-64);
+        }
         return SculkHeight.toWorldY(noise.heightBelow(x, z, SculkHeight.toSourceY(SculkHeight.maxYExclusive())));
+    }
+    public double terrainCeiling(int x,int z) {
+        double ceiling=SculkModernNoise.MAX_Y;
+        for (sculk.core.api.WorldgenContribution contribution:contributions.values())
+            ceiling=Math.min(ceiling,contribution.terrainCeiling(x,z));
+        return ceiling;
+    }
+    private static double upperDensity(double density,int y,double ceiling) {
+        if (ceiling>=SculkModernNoise.MAX_Y || y<=ceiling-32D) return density;
+        double t=Math.min(1D,(y-ceiling+32D)/32D);
+        double blend=t*t*(3D-2D*t);
+        return density*(1D-blend)-blend;
     }
     /** Structure planning runs before chunks exist; query source density/fluids only. */
     public boolean isDrySurface(int x, int z) {
         int ground = height(x, z), y = ground + 1;
-        if (ground < world.getSeaLevel() - 1 || y >= SculkHeight.maxYExclusive()) return false;
+        if (ground <= SculkHeight.minY() || y >= SculkHeight.maxYExclusive()) return false;
+        if (terrainCeiling(x,z)<SculkModernNoise.MAX_Y) return true;
         int cx = x >> 4, cz = z >> 4;
         long key = ChunkPos.asLong(cx, cz);
         Map<Long, SculkAquifer> cache = surfaceAquifers.get();
         SculkAquifer aquifer = cache.get(key);
         if (aquifer == null) {
             com.google.gson.JsonObject settings = CoreWorldData.settings();
-            aquifer = new SculkAquifer(noise, cx, cz, CoreWorldData.integer(settings, "sea_level", 0),
+            aquifer = new SculkAquifer(noise, cx, cz,
                     CoreWorldData.state(settings.getAsJsonObject("default_fluid")));
             cache.put(key, aquifer);
         }
         int sourceY = SculkHeight.toSourceY(y);
-        IBlockState state = aquifer.substance(x, sourceY, z, noise.chunk(cx, cz).density(x & 15, sourceY, z & 15));
+        double ceiling=terrainCeiling(x,z);
+        double raw=noise.chunk(cx,cz).density(x&15,sourceY,z&15);
+        double density=upperDensity(raw,sourceY,ceiling);
+        if (sourceY>=ceiling || raw>0D && density<=0D) return true;
+        IBlockState state = aquifer.substance(x, sourceY, z, density);
         return state != null && !state.getMaterial().isLiquid()
                 && !(state.getBlock() instanceof net.minecraftforge.fluids.IFluidBlock);
     }
@@ -71,20 +95,29 @@ public final class SculkChunkGenerator implements IChunkGenerator {
         com.google.gson.JsonObject settings = CoreWorldData.settings();
         IBlockState substrate = CoreWorldData.state(settings.getAsJsonObject("default_block"));
         IBlockState fluid = CoreWorldData.state(settings.getAsJsonObject("default_fluid"));
-        SculkAquifer aquifer = new SculkAquifer(noise, chunkX, chunkZ, CoreWorldData.integer(settings, "sea_level", 0), fluid);
+        SculkAquifer aquifer = new SculkAquifer(noise, chunkX, chunkZ, fluid);
         SculkModernNoise.ChunkNoise densities = noise.chunk(chunkX, chunkZ);
         WorldGenModernOreVeins.Sampler veins = oreVeins.sampler(chunkX << 4, chunkZ << 4);
         int[] surfaces = new int[256];
+        int[] shapedSurfaces = new int[256];
+        Arrays.fill(shapedSurfaces,SculkModernNoise.MAX_Y);
         Arrays.fill(surfaces, SculkModernNoise.MIN_Y);
         for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) {
             int globalX = (chunkX << 4) + x, globalZ = (chunkZ << 4) + z;
             SculkModernNoise.ChunkNoise.Column column = densities.column(x, z);
+            double ceiling=terrainCeiling(globalX,globalZ);
+            int shapedTop=ceiling<SculkModernNoise.MAX_Y ? SculkHeight.toSourceY(height(globalX,globalZ)) : SculkModernNoise.MAX_Y;
+            shapedSurfaces[x+z*16]=shapedTop;
             for (int y = SculkModernNoise.MIN_Y; y < SculkModernNoise.MAX_Y; y++) {
-                IBlockState state = aquifer.substance(globalX, y, globalZ, column.density(y) + adjustment(x, SculkHeight.toWorldY(y), z));
+                double raw=column.density(y)+adjustment(x,SculkHeight.toWorldY(y),z);
+                double density=upperDensity(raw,y,ceiling);
+                boolean removed=density<=0D && (raw>0D || y>shapedTop);
+                IBlockState state = removed || y>=ceiling ? Blocks.AIR.getDefaultState()
+                        : aquifer.substance(globalX, y, globalZ, density);
                 if (state == null) {
                     state = settings.get("ore_veins_enabled").getAsBoolean() ? veins.stateAt(globalX, y, globalZ) : null;
                     if (state == null) state = substrate;
-                } else if (aquifer.shouldSchedule()) state = flowing(state);
+                } else if (!removed && y<ceiling && aquifer.shouldSchedule()) state = flowing(state);
                 if (state.getMaterial().blocksMovement()) surfaces[x + z * 16] = y;
                 terrain.set(x, y, z, state);
             }
@@ -94,7 +127,10 @@ public final class SculkChunkGenerator implements IChunkGenerator {
         carvers.generate(chunkX, chunkZ, new WorldGenModernCarvers.Access() {
             @Override public IBlockState getState(int x, int y, int z) { return terrain.get(x, y, z); }
             @Override public void setState(int x, int y, int z, IBlockState state) { terrain.set(x, y, z, state); }
-            @Override public IBlockState carveState(int x, int y, int z) { return aquifer.substance((chunkX << 4) + x, y, (chunkZ << 4) + z, 0D); }
+            @Override public IBlockState carveState(int x, int y, int z) {
+                return y>shapedSurfaces[x+z*16] ? Blocks.AIR.getDefaultState()
+                        : aquifer.substance((chunkX << 4) + x, y, (chunkZ << 4) + z, 0D);
+            }
             @Override public boolean shouldScheduleFluidUpdate() { return aquifer.shouldSchedule(); }
             @Override public void scheduleFluidUpdate(int x, int y, int z) { terrain.set(x, y, z, flowing(terrain.get(x, y, z))); }
             @Override public int surfaceY(int x, int z) { return surfaces[x + z * 16]; }
