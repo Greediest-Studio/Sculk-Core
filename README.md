@@ -44,6 +44,8 @@ ASL 仅在兼容模式对辐光轻木森林启用此接口：森林内部上界�
 * 地下层上界固定为源坐标 65，兼容模式为实际 Y=129；低于分界线属于地下层，
   等于或高于分界线属于地表层，与当地地形高度无关。FFD 的群系缩放在各层内部生效，
   不跨越这一固定分界线。旧区块的群系元数据会迁移到新分层规则。
+* 地下群系铺层和植被的上限为兼容高度 Y=110（现代高度 Y=46），防止覆盖低洼地表。
+  该限制不移动群系元数据分界线；已有区块的方块不会重新生成。
 * 刷怪使用立体群系查询；AS 氛围粒子也使用客户端收到的立体群系。
   没有附属时 Core 提供中性幽匿群系，仍可用 `/sculk_world` 进入。
 
@@ -194,7 +196,7 @@ Core 地表时查询分界线下方；FFD 地表时向下寻找最近的地下�
 提交 `15c373c323406247b418e2fdf5d60678d63d2d9e` 的标题缓存、渲染与更新逻辑，
 实际入口针对 1.12.2 JAR 的 `TitleRenderManager.updateBiomeTitle`，不打包该模组代码。
 
-* Core：脚底高度 `Y >= 65` 为地表，低于 65 为地下；兼容高度模式分界为 129。
+* Core：提示切换线位于实际群系分界线下方 15 格。现代高度模式脚底 `Y >= 50` 显示地表群系，低于 50 查询实际地下群系；兼容高度模式对应为 114。
 * FFD 现代主世界、深洞、现代下界：按脚下实际 X/Y/Z 查询已同步的 FFD 立体群系。
   深洞高度偏移由 FFD 处理；高于海平面的洞穴也按其实际群系显示。
 * 没有立体群系的维度保持 Traveler's Titles 原有行为。
@@ -227,3 +229,65 @@ travelerstitles.biome.sculks_of_arda.sculk_caverns.color=066a6d
 隔离客户端回归：上述构建参数加 `-PtitleSmoke runClient`。
 发布映射测试模组：`-PtitleSmoke reobfTitleSmokeJar`（测试产物不随 Core 发布）。
 报告位于 `build/integration/titles/report.json`。
+
+## Underground-only addons and shared activation
+
+When at least one underground biome is registered and no surface biome is registered,
+Core uses the vanilla `minecraft:void` surface biome. Newly generated chunks are sealed
+with continuous bedrock at **Y=128** in legacy-height mode or **Y=65** in modern-height mode.
+All blocks above that roof are air. These explicit roof positions do not change the
+existing 129/65 biome boundary. With a surface addon such as ASL, the regular surface
+terrain and two biome layers remain active. Core alone retains its neutral fallback.
+
+Core owns the only portal block: `sculk_core:sculk_world_portal`. ASL's old
+`sculks_of_arda:sculk_world_portal` saves remap to that block; addons must not register aliases
+as additional blocks. Register any number of distinct activation items during init:
+
+```java
+SculkPortalActivators.register(new ResourceLocation("my_addon", "igniter"),
+    stack -> stack.getItem() == MY_IGNITER,
+    (player, stack) -> stack.damageItem(1, player));
+```
+
+Core handles right-click activation against reinforced-deepslate frames. Cost is applied
+only after successful activation, server-side, and never in creative mode. Invalid frames
+and already active portals do not charge the item. Registrations freeze at loadComplete.
+Portal creation and reuse in underground-only worlds keep the destination below the roof.
+Existing terrain is not regenerated when the addon set or height mode changes.
+
+## Shared cavern template
+
+`world.largeUndergroundCaverns=true` (default: **false**) enables broad, dry Nether-style
+caves below source Y=65. Blended 3D noise and cheese noise produce halls, shelves
+and pillars with solid floor/ceiling slides. Horizontal features are 1.6 times
+wider than the reference frequency; the bottom slide leaves more vertical space.
+The template does not add an ocean. Biome climate selection is unchanged.
+
+Addons can supply native terrain via `WorldgenContribution.undergroundDensity`.
+`nativeUndergroundDensity` skips the generic graph in fully owned regions.
+DADL uses its upstream Otherside noise in either configuration; Core blends it
+with neighbouring addon terrain only at region edges. No FFD cave biomes are
+automatically registered in Sculk World.
+Mixed surface/cave worlds blend back into surface density at source Y=48..64;
+underground-only worlds skip the redundant surface density/aquifer/carver pass.
+Grids use 4x8x4 interpolation and a bounded per-thread cache.
+
+Legacy height mode translates source coordinates by +64 without stretching the
+noise. The existing cave-only bedrock roofs remain Y=128 / Y=65. Only newly
+generated chunks change; borders with old terrain can be visible. Restart after
+changing this option. Set it to false to keep the previous generation templates.
+
+Native structure generation is always suppressed in the Sculk dimension,
+independently of this setting: vanilla mineshafts, strongholds, villages,
+scattered structures, monuments, fortresses and end cities, plus dungeons,
+fossils and FFD legacy amethyst geodes. Updated ASL also disables its native
+structure wrappers. Addon buildings remain available, with support checks and
+bounded foundations to avoid floating placements. Other dimensions are unaffected.
+
+Underground biomes use equal-weight seeded 3D regions. Each distinct biome has
+one entry, regardless of the number/width of climate intervals contributed by an
+addon. Surface climate selection is unchanged. Equal probability is statistical,
+not a guarantee of identical areas near a particular spawn. Materials blend over
+a narrow border using a shared deterministic sampler; addons should use
+`undergroundMaterialBiome` for palettes and local decoration and
+`undergroundBiome` for actual biome identity. Existing chunks are not repainted.

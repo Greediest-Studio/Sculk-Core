@@ -15,5 +15,8 @@ notice is retained in `licenses/Farmers-Future-Delight-MIT.txt`.
 Build wrapper/settings were carried over from the ASL build, which used the
 Cleanroom template; its MIT notice is retained in `licenses`.
 
-DeeperAndDarker was consulted for architectural comparison only. No source or
-assets from DeeperAndDarker are included in this repository.
+DeeperAndDarker's OthersideNoiseRouter was consulted for the cavern-template
+design (blended 3D terrain, cave cheese noise and vertical envelope slides).
+SculkCavernNoise is an independent implementation with its own dimensions and
+density tuning using FFD's noise API. No DeeperAndDarker source or assets are
+bundled in Core.

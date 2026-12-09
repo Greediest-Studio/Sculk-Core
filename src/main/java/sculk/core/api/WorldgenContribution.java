@@ -15,6 +15,13 @@ import sculk.core.world.SculkTerrainBuffer;
 public interface WorldgenContribution {
     default void prepare(int chunkX, int chunkZ) { }
     default double densityAdjustment(int localX, int worldY, int localZ) { return 0D; }
+    /** Replace density only in owned underground regions. Global X/Z, unshifted source Y.
+     * Pure noise query: must not load chunks or depend on prepare()/mutable world blocks.
+     * Preserve the incoming density outside the contribution, blend at region boundaries.
+     */
+    default double undergroundDensity(int blockX,int sourceY,int blockZ,double incoming) { return incoming; }
+    /** Optional fast path for a region fully owned by this addon; NaN means use the shared/blended path. */
+    default double nativeUndergroundDensity(int blockX,int sourceY,int blockZ) { return Double.NaN; }
     /** Optional smooth upper terrain slide, in source Y; 320 leaves the original density unchanged.
      * Must be deterministic from global X/Z, independent of prepare/current chunk and world blocks.
      */

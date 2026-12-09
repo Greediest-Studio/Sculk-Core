@@ -34,7 +34,7 @@ public final class SculkVerticalBiomes {
         ids.add(SculkCore.FALLBACK.getRegistryName());
         for (SculkWorldgenRegistry.ClimateBiome entry:SculkWorldgenRegistry.biomes())
             if (entry.layer==SculkWorldgenRegistry.Layer.UNDERGROUND) ids.add(entry.biome.getRegistryName());
-        for (ResourceLocation id:ids) event.register(VerticalBiomeDefinition.builder(id)
+        for (ResourceLocation id:ids) if(FFDVerticalBiome.byRegistryName(id)==FFDVerticalBiome.NONE)event.register(VerticalBiomeDefinition.builder(id)
                 .category(VerticalBiomeDefinition.Category.CAVE).build());
     }
 

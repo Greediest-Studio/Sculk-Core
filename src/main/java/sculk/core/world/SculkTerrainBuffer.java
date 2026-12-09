@@ -8,6 +8,8 @@ import xy177.farmersfuturedelight.core.FFDHeightHooks;
 
 /** Full source-height terrain, with storage already based at its eventual world Y. */
 public final class SculkTerrainBuffer {
+    private final java.util.Map<net.minecraft.util.math.BlockPos,net.minecraft.nbt.NBTTagCompound> tileData=new java.util.LinkedHashMap<>();
+    private final java.util.List<net.minecraft.entity.Entity> entities=new java.util.ArrayList<>();
     private static final int SECTION_COUNT = (SculkModernNoise.MAX_Y - SculkModernNoise.MIN_Y) >> 4;
     public final int chunkX, chunkZ;
     private final Chunk chunk;
@@ -46,6 +48,9 @@ public final class SculkTerrainBuffer {
 
     public void set(int x, int sourceY, int z, IBlockState state) {
         if (sourceY < SculkModernNoise.MIN_Y || sourceY >= SculkModernNoise.MAX_Y) return;
+        if (state.getBlock().hasTileEntity(state)) {
+            tileData.put(new net.minecraft.util.math.BlockPos((chunkX << 4) + x, sourceY + offset, (chunkZ << 4) + z),new net.minecraft.nbt.NBTTagCompound());
+        } else if (!tileData.isEmpty()) tileData.remove(new net.minecraft.util.math.BlockPos((chunkX << 4) + x, sourceY + offset, (chunkZ << 4) + z));
         int index = (sourceY - SculkModernNoise.MIN_Y) >> 4;
         ExtendedBlockStorage section = sections[index];
         if (section == Chunk.NULL_BLOCK_STORAGE) {
@@ -64,5 +69,34 @@ public final class SculkTerrainBuffer {
             ExtendedBlockStorage[] storage = chunk.getBlockStorageArray();
             for (int section = 0; section < 16; section++) storage[storageIndices[section]] = sections[section];
         }
+        // Attach data only after block storage is installed. This never looks up a
+        // neighboring chunk and never queues a later world-generation tick.
+        for (java.util.Map.Entry<net.minecraft.util.math.BlockPos,net.minecraft.nbt.NBTTagCompound> entry:tileData.entrySet()) {
+            net.minecraft.util.math.BlockPos pos=entry.getKey();
+            IBlockState state=chunk.getBlockState(pos);
+            if (!state.getBlock().hasTileEntity(state)) continue;
+            net.minecraft.tileentity.TileEntity tile=state.getBlock().createTileEntity(chunk.getWorld(),state);
+            if (tile==null) continue;
+            net.minecraft.nbt.NBTTagCompound data=entry.getValue().copy();
+            data.setInteger("x",pos.getX());data.setInteger("y",pos.getY());data.setInteger("z",pos.getZ());
+            tile.setWorld(chunk.getWorld());tile.readFromNBT(data);chunk.addTileEntity(pos,tile);
+        }
+        for (net.minecraft.entity.Entity entity:entities) chunk.addEntity(entity);
+        tileData.clear();entities.clear();
+    }
+
+    /** Source-height coordinates; data is attached to this unpublished chunk. */
+    public void blockEntity(int localX,int sourceY,int localZ,net.minecraft.nbt.NBTTagCompound data) {
+        int worldY=sourceY+offset;
+        if (localX<0||localX>15||localZ<0||localZ>15||worldY<SculkHeight.minY()||worldY>=SculkHeight.maxYExclusive()) return;
+        tileData.put(new net.minecraft.util.math.BlockPos((chunkX<<4)+localX,worldY,(chunkZ<<4)+localZ),data.copy());
+    }
+
+    /** Entity coordinates are physical world coordinates, unlike terrain sampling. */
+    public void entity(net.minecraft.entity.Entity entity) {
+        if (entity.world!=chunk.getWorld()||(net.minecraft.util.math.MathHelper.floor(entity.posX)>>4)!=chunkX
+                ||(net.minecraft.util.math.MathHelper.floor(entity.posZ)>>4)!=chunkZ)
+            throw new IllegalArgumentException("Structure entity must belong to this chunk");
+        entities.add(entity);
     }
 }

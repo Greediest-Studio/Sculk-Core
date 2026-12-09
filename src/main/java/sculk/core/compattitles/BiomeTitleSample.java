@@ -31,14 +31,19 @@ public final class BiomeTitleSample {
     }
     public static BiomeTitleSample at(World world, BlockPos pos) {
         if (world.getChunkProvider().getLoadedChunk(pos.getX() >> 4, pos.getZ() >> 4) == null) return null;
-        FFDVerticalBiome vertical=FFDVerticalBiomeManager.getBiome(world,pos);
+        // Keep low surface valleys on their surface title until the player is
+        // fifteen blocks below the real biome boundary. Never shift the query
+        // position: below the threshold still query the player's actual biome.
+        boolean surfaceTitle=SculkVerticalBiomes.owns(world)
+                && pos.getY()>=sculk.core.world.SculkHeight.caveTitleBoundary();
+        FFDVerticalBiome vertical=surfaceTitle?FFDVerticalBiome.NONE:FFDVerticalBiomeManager.getBiome(world,pos);
         if (vertical!=FFDVerticalBiome.NONE) {
             return new BiomeTitleSample(vertical.registryName(),vertical.isCave()
                     || DeepCaves.isDeepCaves(world) || NetherGeneration.isModern(world) || NetherApiCompat.isWorld(world),
                     vertical.definition().getTranslationKey(),BiomeNames.readable(vertical.registryPath()));
         }
         // NONE in Core's cave layer means its palette has not arrived yet.
-        if (SculkVerticalBiomes.owns(world) && !SculkVerticalBiomes.surfaceLayer(world,pos)) return null;
+        if (SculkVerticalBiomes.owns(world) && !surfaceTitle) return null;
         Biome biome=world.getBiome(pos);
         ResourceLocation id=biome.getRegistryName();
         return id==null ? null : new BiomeTitleSample(id,false,"biome."+id.getNamespace()+"."+id.getPath(),

@@ -50,6 +50,8 @@ public final class SculkCore {
         DIMENSION_ID=config.getInt("sculkDimensionId","world",previousId,-100000,100000,"Numeric ID for sculk_core:sculk_world. Keep this value for existing saves.");
         SculkHeightSettings.LEGACY_HEIGHT_MODE=config.getBoolean("legacyHeightMode","world",previousHeight,
                 "Use Y=0..255; translate modern terrain upward by 64 without scaling, clip above 255. Sea level=129. Otherwise Y=-64..319, sea level=65. Match on server and client. Existing chunks are not moved.");
+        SculkCavernNoise.ENABLED=config.getBoolean("largeUndergroundCaverns","world",false,
+                "Use dry Nether-style cavern noise for underground regions without their own terrain generator. Addons such as DADL retain their native density noise. New chunks only; restart required.");
         if (config.hasChanged()) config.save();
         if (DIMENSION_ID==0 || DIMENSION_ID==-1 || DIMENSION_ID==1 || DimensionManager.isDimensionRegistered(DIMENSION_ID))
             throw new IllegalStateException("Sculk Core dimension ID "+DIMENSION_ID+" is occupied. Set world.sculkDimensionId in sculk_core.cfg before creating a world.");
@@ -65,6 +67,7 @@ public final class SculkCore {
         FALLBACK.fillerBlock=CoreWorldData.state("minecraft:deepslate");
         SculkWorldgenRegistry.freeze();
         sculk.core.api.SculkMaterials.freeze();
+        sculk.core.api.SculkPortalActivators.freeze();
     }
     @Mod.EventHandler public void commands(FMLServerStartingEvent event) {
         event.registerServerCommand(new net.minecraft.command.CommandBase() {

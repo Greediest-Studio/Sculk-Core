@@ -36,7 +36,8 @@ public final class SculkHeightLoadingPlugin implements IFMLLoadingPlugin {
         prepareHeightHookTransformation();
         return new String[]{"sculk.core.compatheight.SculkHeightTransformer",
                 "sculk.core.compatheight.SculkVerticalBiomeTransformer",
-                "sculk.core.compatheight.SculkPopulationTransformer"};
+                "sculk.core.compatheight.SculkPopulationTransformer",
+                "sculk.core.compatheight.SculkUndergroundTransformer"};
     }
 
     /**

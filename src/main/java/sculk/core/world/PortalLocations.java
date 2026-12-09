@@ -23,6 +23,8 @@ public final class PortalLocations extends WorldSavedData {
         Iterator<BlockPos> iterator = locations.iterator();
         while (iterator.hasNext()) {
             BlockPos position = iterator.next();
+            if (world.provider instanceof SculkWorldProvider && sculk.core.api.SculkWorldgenRegistry.undergroundOnly()
+                    && position.getY()+3 >= SculkHeight.undergroundRoofY()) continue;
             if (Math.abs(position.getX() - origin.getX()) > radius || Math.abs(position.getZ() - origin.getZ()) > radius) continue;
             if (!(world.getBlockState(position).getBlock() instanceof SculkPortalBlock)) { iterator.remove(); markDirty(); continue; }
             double candidate = position.distanceSq(origin);

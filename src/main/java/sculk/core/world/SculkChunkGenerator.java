@@ -23,30 +23,100 @@ import xy177.farmersfuturedelight.common.worldgen.FFDModernStoneProvider;
 /** The original three-dimensional density graph, executed by FFD modern noise. */
 public final class SculkChunkGenerator implements IChunkGenerator {
     private final World world;
+    private final boolean undergroundOnly;
     private final SculkModernNoise noise;
+    private final SculkCavernNoise caverns;
     private final WorldGenModernCarvers carvers;
     private final WorldGenModernOreVeins oreVeins;
     private final Map<net.minecraft.util.ResourceLocation,sculk.core.api.WorldgenContribution> contributions;
+    private final sculk.core.api.WorldgenContribution[] contributionArray;
+    private final ThreadLocal<DensityCache> undergroundDensities=ThreadLocal.withInitial(DensityCache::new);
     private final ThreadLocal<Map<Long, SculkAquifer>> surfaceAquifers = ThreadLocal.withInitial(() ->
             new LinkedHashMap<Long, SculkAquifer>(64, .75F, true) {
                 @Override protected boolean removeEldestEntry(Map.Entry<Long, SculkAquifer> eldest) { return size() > 64; }
             });
     public SculkChunkGenerator(World world) {
         this.world = world;
+        undergroundOnly=sculk.core.api.SculkWorldgenRegistry.undergroundOnly();
         noise = ((SculkBiomeProvider)world.getBiomeProvider()).terrainNoise();
+        caverns = SculkCavernNoise.ENABLED ? new SculkCavernNoise(world.getSeed()) : null;
         carvers = new WorldGenModernCarvers(world.getSeed());
         oreVeins = new WorldGenModernOreVeins(noise.data(), new FFDModernStoneProvider());
         contributions = sculk.core.api.SculkWorldgenRegistry.create(world,this);
+        contributionArray=contributions.values().toArray(new sculk.core.api.WorldgenContribution[0]);
     }
     public int height(int x, int z) {
+        if (undergroundOnly) return SculkHeight.undergroundRoofY();
         double ceiling = terrainCeiling(x,z);
-        if (ceiling < SculkModernNoise.MAX_Y) {
+        int searchTop=Math.min(SculkHeight.toSourceY(SculkHeight.maxYExclusive())-1,(int)Math.ceil(ceiling));
+        if(ceiling>=SculkModernNoise.MAX_Y){
+            int originalTop=noise.heightBelow(x,z,SculkHeight.toSourceY(SculkHeight.maxYExclusive()));
+            if(originalTop>=SculkHeight.SOURCE_SEA_LEVEL)return SculkHeight.toWorldY(originalTop);
+            searchTop=Math.min(searchTop,SculkHeight.SOURCE_SEA_LEVEL-1);
+        }
+        if (ceiling < SculkModernNoise.MAX_Y || caverns!=null || searchTop<SculkHeight.SOURCE_SEA_LEVEL) {
             SculkModernNoise.ChunkNoise.Column column = noise.chunk(x>>4,z>>4).column(x&15,z&15);
-            for (int y=Math.min(SculkHeight.toSourceY(SculkHeight.maxYExclusive())-1,(int)Math.ceil(ceiling)); y>=-64; y--)
-                if (upperDensity(column.density(y),y,ceiling)>0D) return SculkHeight.toWorldY(y);
+            SculkCavernNoise.Chunk grid=null;
+            for (int y=searchTop; y>=-64; y--){
+                double density;
+                if(y<SculkHeight.SOURCE_SEA_LEVEL){
+                    density=undergroundDensity(x,y,z);
+                }else density=column.density(y);
+                if (upperDensity(density,y,ceiling)>0D) return SculkHeight.toWorldY(y);
+            }
             return SculkHeight.toWorldY(-64);
         }
         return SculkHeight.toWorldY(noise.heightBelow(x, z, SculkHeight.toSourceY(SculkHeight.maxYExclusive())));
+    }
+    /** Null selects the previous terrain template. Addons reuse this grid for their cave palette. */
+    public SculkCavernNoise.Chunk cavernChunk(int x,int z) { return caverns==null?null:caverns.chunk(x,z); }
+    public double cavernDensity(SculkCavernNoise.Chunk grid,int x,int sourceY,int z) {
+        return undergroundDensity(grid.chunkX*16+x,sourceY,grid.chunkZ*16+z);
+    }
+    /** Shared query used by terrain, addon palettes and neighbour feature planning. */
+    public double undergroundDensity(int blockX,int sourceY,int blockZ) {
+        if(sourceY< -64||sourceY>64)return computeUndergroundDensity(blockX,sourceY,blockZ);
+        DensityCache cache=undergroundDensities.get();
+        long key=ChunkPos.asLong(blockX>>4,blockZ>>4);
+        if(cache.last==null||cache.lastKey!=key){
+            cache.last=cache.chunks.get(key);
+            if(cache.last==null){cache.last=new double[256][];cache.chunks.put(key,cache.last);}
+            cache.lastKey=key;
+        }
+        int column=(blockX&15)*16+(blockZ&15);
+        double[] values=cache.last[column];
+        if(values==null){values=new double[129];Arrays.fill(values,Double.NaN);cache.last[column]=values;}
+        int index=sourceY+64;
+        double value=values[index];
+        if(Double.isNaN(value))values[index]=value=computeUndergroundDensity(blockX,sourceY,blockZ);
+        return value;
+    }
+    /** Pure addon density hooks may be shared by terrain, palette and planning.
+     * Lazy columns avoid building a whole chunk for a single structure probe. */
+    private static final class DensityCache {
+        long lastKey;double[][] last;
+        final Map<Long,double[][]> chunks=new LinkedHashMap<Long,double[][]>(64,.75F,true){
+            @Override protected boolean removeEldestEntry(Map.Entry<Long,double[][]> e){return size()>64;}
+        };
+    }
+    private double computeUndergroundDensity(int blockX,int sourceY,int blockZ) {
+        double value=Double.NaN;
+        for(sculk.core.api.WorldgenContribution contribution:contributionArray){
+            value=contribution.nativeUndergroundDensity(blockX,sourceY,blockZ);if(!Double.isNaN(value))break;
+        }
+        if(Double.isNaN(value)){
+            value=caverns==null?noise.chunk(blockX>>4,blockZ>>4).density(blockX&15,sourceY,blockZ&15)
+                    :caverns.chunk(blockX>>4,blockZ>>4).density(blockX&15,sourceY,blockZ&15);
+            for(sculk.core.api.WorldgenContribution contribution:contributionArray)
+                value=contribution.undergroundDensity(blockX,sourceY,blockZ,value);
+        }
+        // Merge into the unchanged surface graph over the top 16 source blocks.
+        if(!undergroundOnly&&sourceY>48){
+            double t=(sourceY-48)/16D;t=t*t*(3-2*t);
+            double original=noise.chunk(blockX>>4,blockZ>>4).density(blockX&15,sourceY,blockZ&15);
+            value+=(original-value)*t;
+        }
+        return value;
     }
     public double terrainCeiling(int x,int z) {
         double ceiling=SculkModernNoise.MAX_Y;
@@ -62,8 +132,10 @@ public final class SculkChunkGenerator implements IChunkGenerator {
     }
     /** Structure planning runs before chunks exist; query source density/fluids only. */
     public boolean isDrySurface(int x, int z) {
+        if (undergroundOnly) return false;
         int ground = height(x, z), y = ground + 1;
         if (ground <= SculkHeight.minY() || y >= SculkHeight.maxYExclusive()) return false;
+        if(caverns!=null&&SculkHeight.toSourceY(y)<SculkHeight.SOURCE_SEA_LEVEL) return true;
         if (terrainCeiling(x,z)<SculkModernNoise.MAX_Y) return true;
         int cx = x >> 4, cz = z >> 4;
         long key = ChunkPos.asLong(cx, cz);
@@ -95,8 +167,10 @@ public final class SculkChunkGenerator implements IChunkGenerator {
         com.google.gson.JsonObject settings = CoreWorldData.settings();
         IBlockState substrate = CoreWorldData.state(settings.getAsJsonObject("default_block"));
         IBlockState fluid = CoreWorldData.state(settings.getAsJsonObject("default_fluid"));
-        SculkAquifer aquifer = new SculkAquifer(noise, chunkX, chunkZ, fluid);
-        SculkModernNoise.ChunkNoise densities = noise.chunk(chunkX, chunkZ);
+        boolean cavernOnly=undergroundOnly&&caverns!=null;
+        SculkCavernNoise.Chunk cavernGrid=cavernChunk(chunkX,chunkZ);
+        SculkAquifer aquifer = cavernOnly?null:new SculkAquifer(noise, chunkX, chunkZ, fluid);
+        SculkModernNoise.ChunkNoise densities = cavernOnly?null:noise.chunk(chunkX, chunkZ);
         WorldGenModernOreVeins.Sampler veins = oreVeins.sampler(chunkX << 4, chunkZ << 4);
         int[] surfaces = new int[256];
         int[] shapedSurfaces = new int[256];
@@ -104,38 +178,53 @@ public final class SculkChunkGenerator implements IChunkGenerator {
         Arrays.fill(surfaces, SculkModernNoise.MIN_Y);
         for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) {
             int globalX = (chunkX << 4) + x, globalZ = (chunkZ << 4) + z;
-            SculkModernNoise.ChunkNoise.Column column = densities.column(x, z);
+            SculkModernNoise.ChunkNoise.Column column = densities==null?null:densities.column(x, z);
             double ceiling=terrainCeiling(globalX,globalZ);
             int shapedTop=ceiling<SculkModernNoise.MAX_Y ? SculkHeight.toSourceY(height(globalX,globalZ)) : SculkModernNoise.MAX_Y;
             shapedSurfaces[x+z*16]=shapedTop;
-            for (int y = SculkModernNoise.MIN_Y; y < SculkModernNoise.MAX_Y; y++) {
-                double raw=column.density(y)+adjustment(x,SculkHeight.toWorldY(y),z);
+            int limit=undergroundOnly ? SculkHeight.undergroundRoofSourceY() : SculkModernNoise.MAX_Y;
+            for (int y = SculkModernNoise.MIN_Y; y < limit; y++) {
+                boolean cavern=cavernGrid!=null&&y<SculkHeight.SOURCE_SEA_LEVEL;
+                double raw=(y<SculkHeight.SOURCE_SEA_LEVEL?undergroundDensity(globalX,y,globalZ):column.density(y))+adjustment(x,SculkHeight.toWorldY(y),z);
                 double density=upperDensity(raw,y,ceiling);
                 boolean removed=density<=0D && (raw>0D || y>shapedTop);
                 IBlockState state = removed || y>=ceiling ? Blocks.AIR.getDefaultState()
-                        : aquifer.substance(globalX, y, globalZ, density);
+                        : cavern ? (density>0D?null:Blocks.AIR.getDefaultState()) : aquifer.substance(globalX, y, globalZ, density);
                 if (state == null) {
                     state = settings.get("ore_veins_enabled").getAsBoolean() ? veins.stateAt(globalX, y, globalZ) : null;
                     if (state == null) state = substrate;
-                } else if (!removed && y<ceiling && aquifer.shouldSchedule()) state = flowing(state);
+                } else if (!cavern && !removed && y<ceiling && aquifer.shouldSchedule()) state = flowing(state);
                 if (state.getMaterial().blocksMovement()) surfaces[x + z * 16] = y;
                 terrain.set(x, y, z, state);
             }
         }
         baseSurface(terrain,biomes);
         for (sculk.core.api.WorldgenContribution contribution : contributions.values()) contribution.surface(terrain,biomes,noise);
-        carvers.generate(chunkX, chunkZ, new WorldGenModernCarvers.Access() {
+        if(!cavernOnly) carvers.generate(chunkX, chunkZ, new WorldGenModernCarvers.Access() {
             @Override public IBlockState getState(int x, int y, int z) { return terrain.get(x, y, z); }
-            @Override public void setState(int x, int y, int z, IBlockState state) { terrain.set(x, y, z, state); }
+            @Override public void setState(int x, int y, int z, IBlockState state) {
+                if(cavernGrid==null||y>=SculkHeight.SOURCE_SEA_LEVEL) terrain.set(x, y, z, state);
+            }
             @Override public IBlockState carveState(int x, int y, int z) {
-                return y>shapedSurfaces[x+z*16] ? Blocks.AIR.getDefaultState()
+                return cavernGrid!=null&&y<SculkHeight.SOURCE_SEA_LEVEL ? terrain.get(x,y,z) : y>shapedSurfaces[x+z*16] ? Blocks.AIR.getDefaultState()
                         : aquifer.substance((chunkX << 4) + x, y, (chunkZ << 4) + z, 0D);
             }
             @Override public boolean shouldScheduleFluidUpdate() { return aquifer.shouldSchedule(); }
-            @Override public void scheduleFluidUpdate(int x, int y, int z) { terrain.set(x, y, z, flowing(terrain.get(x, y, z))); }
+            @Override public void scheduleFluidUpdate(int x, int y, int z) {
+                if(cavernGrid==null||y>=SculkHeight.SOURCE_SEA_LEVEL) terrain.set(x, y, z, flowing(terrain.get(x, y, z)));
+            }
             @Override public int surfaceY(int x, int z) { return surfaces[x + z * 16]; }
         });
         for (sculk.core.api.WorldgenContribution contribution : contributions.values()) contribution.underground(terrain,noise);
+        // Enforce the shared envelope after carving and all addon terrain hooks.
+        // Upper sections remain empty; no hidden ocean or surface terrain survives.
+        if (undergroundOnly) {
+            int roof=SculkHeight.undergroundRoofSourceY();
+            for (int x=0;x<16;x++) for (int z=0;z<16;z++) {
+                terrain.set(x,roof,z,Blocks.BEDROCK.getDefaultState());
+                for (int y=roof+1;y<SculkModernNoise.MAX_Y;y++) terrain.set(x,y,z,Blocks.AIR.getDefaultState());
+            }
+        }
         terrain.install();
         for (sculk.core.api.WorldgenContribution contribution : contributions.values()) contribution.generated(chunkX,chunkZ);
         byte[] array = chunk.getBiomeArray();
@@ -178,7 +267,7 @@ public final class SculkChunkGenerator implements IChunkGenerator {
                 IBlockState old=terrain.get(x,y,z);
                 if (!old.getMaterial().blocksMovement()) { floor=true;continue; }
                 if (floor) {
-                    Biome selected=y<ceiling ? provider.undergroundBiome(globalX,y,globalZ) : biomes[x+z*16];
+                    Biome selected=y<ceiling && SculkHeight.caveSurfaceAllowed(y) ? provider.undergroundBiome(globalX,y,globalZ) : biomes[x+z*16];
                     if(selected==sculk.core.SculkCore.FALLBACK) terrain.set(x,y,z,selected.topBlock);
                 }
                 floor=false;

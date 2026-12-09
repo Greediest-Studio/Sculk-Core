@@ -44,6 +44,18 @@ final class SculkTeleporter extends Teleporter {
         int x = MathHelper.floor(MathHelper.clamp(entity.posX, destination.getWorldBorder().minX() + 4, destination.getWorldBorder().maxX() - 4));
         int z = MathHelper.floor(MathHelper.clamp(entity.posZ, destination.getWorldBorder().minZ() + 4, destination.getWorldBorder().maxZ() - 4));
         int surface = destination.getTopSolidOrLiquidBlock(new BlockPos(x, 0, z)).getY();
+        if (destination.provider instanceof SculkWorldProvider && sculk.core.api.SculkWorldgenRegistry.undergroundOnly()) {
+            // Keep both the exit and its frame below the sealed roof. Prefer an
+            // existing cave floor; excavate a bounded landing pocket if none exists.
+            int maximum=SculkHeight.undergroundRoofY()-4;
+            surface=Math.min(maximum,Math.max(SculkHeight.minY()+8,MathHelper.floor(entity.posY)));
+            for (int y=maximum;y>SculkHeight.minY()+8;y--) {
+                BlockPos feet=new BlockPos(x,y,z);
+                if (destination.getBlockState(feet.down()).getMaterial().blocksMovement()
+                        && destination.isAirBlock(feet) && destination.isAirBlock(feet.up())
+                        && destination.isAirBlock(feet.up(2))) { surface=y;break; }
+            }
+        }
         BlockPos bottom = new BlockPos(x, MathHelper.clamp(surface, CoreWorldData.minY(destination) + 8, CoreWorldData.maxY(destination) - 9), z);
         IBlockState frame = SculkPortalBlock.frame().getDefaultState();
         for (int dx = -1; dx <= 2; dx++) for (int dz = -1; dz <= 1; dz++) {

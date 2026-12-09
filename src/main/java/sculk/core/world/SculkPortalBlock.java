@@ -25,7 +25,7 @@ public class SculkPortalBlock extends BlockPortal {
     public static boolean activate(World world, BlockPos position) {
         for (EnumFacing.Axis axis : new EnumFacing.Axis[]{ EnumFacing.Axis.X, EnumFacing.Axis.Z }) {
             Shape shape = new Shape(world, position, axis);
-            if (shape.valid()) {
+            if (shape.valid() && shape.portalCount < shape.width * shape.height) {
                 if (!world.isRemote) {
                     shape.fill();
                     PortalLocations.get(world).add(shape.bottom);

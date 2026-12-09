@@ -47,6 +47,15 @@ public final class SculkWorldgenRegistry {
     }
     public static synchronized void freeze() { frozen = true; }
     public static synchronized void freezeBiomes() { biomesFrozen=true; }
+    /** No addons is the Core-only fallback world; cave-only addons opt into a sealed world. */
+    public static synchronized boolean undergroundOnly() {
+        boolean caves=false;
+        for (List<ClimateBiome> entries:BIOMES.values()) for (ClimateBiome entry:entries) {
+            if (entry.layer==Layer.SURFACE) return false;
+            caves=true;
+        }
+        return caves;
+    }
     public static synchronized List<ClimateBiome> biomes() {
         List<ClimateBiome> result = new ArrayList<>();
         for (List<ClimateBiome> list : BIOMES.values()) result.addAll(list);

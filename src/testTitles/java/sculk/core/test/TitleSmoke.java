@@ -53,7 +53,8 @@ public final class TitleSmoke {
                 WorldClient world=world(SculkCore.DIMENSION_ID,WorldType.DEFAULT);mc.world=world;
                 Player player=new Player(world);mc.player=player;
                 TitleRenderManager titles=new TitleRenderManager();
-                int boundary=SculkHeight.seaLevel();
+                int boundary=SculkHeight.caveTitleBoundary();
+                check(boundary==(legacy?114:50),"Title threshold is actual biome boundary minus fifteen legacy="+legacy);
                 player.setPosition(8,boundary,8);run(titles,player,0);
                 String dim=key(titles);
                 check(dim.equals("travelerstitles.dimension.sculk_world"),"Original dimension translation key legacy="+legacy);
@@ -64,6 +65,9 @@ public final class TitleSmoke {
                 player.setPosition(8,boundary-.01,8);titles.biomeTitleRenderer.cooldownTimer=0;run(titles,player,1);
                 check(player.biomeSounds==played,"Wait for missing Core cave palette legacy="+legacy);
                 fill(world,FFDVerticalBiome.byRegistryName(SculkCore.FALLBACK.getRegistryName()));
+                check(!BiomeTitleSample.at(world,new BlockPos(8,SculkHeight.seaLevel()-1,8)).underground,"Low valley retains surface title with cave palette present legacy="+legacy);
+                check(!BiomeTitleSample.at(world,new BlockPos(8,boundary,8)).underground,"Exact title boundary remains surface legacy="+legacy);
+                check(BiomeTitleSample.at(world,new BlockPos(8,boundary-1,8)).underground,"Below title boundary uses actual cave legacy="+legacy);
                 run(titles,player,2);
                 check(titles.biomeTitleRenderer.displayedTitle.getUnformattedText().equals("Sculk Depths"),"Actual cave biome displayed below boundary legacy="+legacy);
                 check(player.biomeSounds==played+1,"One cave sound across both PlayerTick phases legacy="+legacy);
