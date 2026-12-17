@@ -1,4 +1,4 @@
-# Sculk Core 1.0.0
+# Sculk Core 1.0.1
 
 Minecraft 1.12.2 / Forge，依赖 Farmer's Future Delight **1.7.2+**。
 Core 不依赖 ASL 或 GeckoLib；ASL 依赖 Core，并继续依赖 GeckoLib。
@@ -131,12 +131,12 @@ Core 的生成器代码从本项目现有 ASL 实现拆出，沿用本项目许�
 .\gradlew.bat '-PffdJar=D:/path/to/farmers-future-delight-1.7.2.jar' '-PxaeroMinimapJar=D:/path/to/Xaeros_Minimap_25.2.10_Forge_1.12.jar' '-PxaeroWorldMapJar=D:/path/to/XaerosWorldMap_1.39.12_Forge_1.12.jar' '-PtravelersTitlesJar=D:/path/to/TravelersTitles-1.12.2-1.1.0.jar' build
 ```
 
-发布文件为 `build/libs/sculk_core-1.0.0.jar`，另有开发 JAR 与源码 JAR。
+发布文件为 `build/libs/sculk_core-1.0.1.jar`，另有开发 JAR 与源码 JAR。
 Core 运行依赖 Forge/FFD，不需要 ASL 源码、ASL 仓库或 GeckoLib。
 编译时还需要上面的两个 Xaero JAR 和 Traveler's Titles JAR（仅用于可选集成的接口，不打包，也不是运行前置）。
 实际游戏安装发布 JAR，不安装 `-dev`、`-sources`。
 
-ASL 在自己的仓库中通过 `-PsculkCoreJar=/path/to/sculk_core-1.0.0.jar` 引用本产物，
+ASL 在自己的仓库中通过 `-PsculkCoreJar=/path/to/sculk_core-1.0.1.jar` 引用本产物，
 不包含 Core 源码，也不会触发 Core 构建。修改 Core 后，先重新构建 Core，再构建 ASL。
 保持两个仓库为同级的 `Sculk-Core` 与 `Arda-s-Sculks-Legacy` 时，ASL 会默认读取上述发布路径。
 

@@ -8,17 +8,21 @@ import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.DimensionManager;
+import net.minecraftforge.event.world.ChunkDataEvent;
 import net.minecraftforge.fml.common.*;
 import net.minecraftforge.fml.common.event.*;
 import sculk.core.SculkCore;
 import sculk.core.api.*;
 import sculk.core.world.*;
+import xy177.farmersfuturedelight.common.world.biome.FFDVerticalBiomeData;
+import xy177.farmersfuturedelight.common.world.biome.FFDVerticalBiomeManager;
 import xy177.farmersfuturedelight.core.FFDHeightHooks;
 
 @Mod(modid="sculk_core_smoke",name="Sculk Core Regression",version="1test",dependencies="required-after:sculk_core;after:sculks_of_arda")
@@ -59,6 +63,11 @@ public final class CoreSmoke {
             require(biomes.undergroundBiome(488,-32,488).getRegistryName().toString().equals(caveId),"Underground climate registration");
             require(!biomes.isUnderground(488,65,488),"Sea level belongs to surface layer");
             require(biomes.getBiome(cave)==biomes.getBiome(new BlockPos(488,200,488)),"Vanilla biome map remains 2D");
+            NBTTagCompound savedBiomes=new NBTTagCompound();
+            FFDVerticalBiomeManager.saveChunkData(new ChunkDataEvent.Save(new Chunk(world,31,31),savedBiomes));
+            FFDVerticalBiomeData savedPalette=FFDVerticalBiomeData.fromNBT(savedBiomes.getCompoundTag("FFDVerticalBiomes"));
+            require(savedPalette!=null && savedPalette.toNBT().equals(SculkVerticalBiomes.generate(world,31,31).toNBT()),
+                    "FFD saves the Core palette before the first biome query");
             xy177.farmersfuturedelight.common.world.biome.FFDVerticalBiome actual=xy177.farmersfuturedelight.common.world.biome.FFDVerticalBiomeManager.getBiome(world,cave);
             require(actual.registryName()!=null && actual.registryName().toString().equals(caveId),"FFD public 3D query uses Core cave sampler");
             require(SculkVerticalBiomes.biomeAt(world,cave).getRegistryName().toString().equals(caveId),"Gameplay query selects cave biome");

@@ -16,7 +16,7 @@ import sculk.core.api.SculkWorldgenRegistry;
 import sculk.core.compatheight.SculkHeightSettings;
 import sculk.core.world.*;
 
-@Mod(modid=SculkCore.MODID,name="Sculk Core",version="1.0.0",acceptedMinecraftVersions="[1.12.2]",
+@Mod(modid=SculkCore.MODID,name="Sculk Core",version=BuildInfo.VERSION,acceptedMinecraftVersions="[1.12.2]",
         dependencies="required-after:forge@[14.23.5.2859,);required-after:farmers_future_delight@[1.7.2,)")
 @Mod.EventBusSubscriber(modid=SculkCore.MODID)
 public final class SculkCore {
@@ -52,6 +52,11 @@ public final class SculkCore {
                 "Use Y=0..255; translate modern terrain upward by 64 without scaling, clip above 255. Sea level=129. Otherwise Y=-64..319, sea level=65. Match on server and client. Existing chunks are not moved.");
         SculkCavernNoise.ENABLED=config.getBoolean("largeUndergroundCaverns","world",false,
                 "Use dry Nether-style cavern noise for underground regions without their own terrain generator. Addons such as DADL retain their native density noise. New chunks only; restart required.");
+        sculk.core.api.SculkPortalActivators.configure(config.getStringList("activatorItems", "portal",
+                new String[]{"default"}, "Item registry IDs allowed to activate the ancient city portal. "
+                        + "default adds the Heart of the Deep and ASL portal igniter when their mods are installed. "
+                        + "An empty list disables item activation. Restart required."));
+        sculk.core.api.SculkMaterials.configure(config);
         if (config.hasChanged()) config.save();
         if (DIMENSION_ID==0 || DIMENSION_ID==-1 || DIMENSION_ID==1 || DimensionManager.isDimensionRegistered(DIMENSION_ID))
             throw new IllegalStateException("Sculk Core dimension ID "+DIMENSION_ID+" is occupied. Set world.sculkDimensionId in sculk_core.cfg before creating a world.");

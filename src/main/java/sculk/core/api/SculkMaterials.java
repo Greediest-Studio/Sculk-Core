@@ -6,6 +6,8 @@ import net.minecraft.item.crafting.Ingredient;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.oredict.OreDictionary;
 import net.minecraftforge.oredict.OreIngredient;
+import net.minecraftforge.common.config.Configuration;
+import net.minecraftforge.fml.common.Loader;
 
 /** Explicit equivalence only: similar names never imply interchangeable materials. */
 public final class SculkMaterials {
@@ -13,7 +15,16 @@ public final class SculkMaterials {
     private static final Map<String,String> ORES=new HashMap<>();
     private static final Map<String,String> PREFERRED=new HashMap<>();
     private static boolean frozen;
+    public static final ResourceLocation WARDEN_CLAWS=new ResourceLocation("sculks_of_arda","warden_claws");
+    private static boolean mergeWardenBone;
     private SculkMaterials() { }
+    public static void configure(Configuration config) {
+        if (Loader.isModLoaded("sculks_of_arda") && Loader.isModLoaded("deeperdarker")) {
+            mergeWardenBone=config.getBoolean("mergeWardenClawsAndSculkBone","compatibility",false,
+                    "Use ASL Warden Claws for DADL Sculk Bone when both addons are installed. Restart required.");
+        }
+    }
+    public static boolean mergesWardenBone() { return mergeWardenBone; }
     public static synchronized void register(ResourceLocation semanticId,String oreName,ResourceLocation owner,ItemStack stack) {
         mutable();
         if (stack.isEmpty() || oreName==null || oreName.isEmpty()) throw new IllegalArgumentException("Empty Sculk material");
