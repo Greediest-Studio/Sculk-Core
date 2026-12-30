@@ -7,6 +7,6 @@
   "authorList": ["Sculk ecosystem contributors"],
   "credits": "World generation extracted from Arda's Sculks Legacy, powered by Farmer's Future Delight",
   "dependencies": ["farmers_future_delight"],
-  "requiredMods": ["farmers_future_delight@[1.7.2,)"],
+  "requiredMods": ["farmers_future_delight@[1.8.3,)"],
   "useDependencyInformation": true
 }]

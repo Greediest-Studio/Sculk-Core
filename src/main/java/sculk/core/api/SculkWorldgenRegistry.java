@@ -61,6 +61,14 @@ public final class SculkWorldgenRegistry {
         for (List<ClimateBiome> list : BIOMES.values()) result.addAll(list);
         return Collections.unmodifiableList(result);
     }
+    public static synchronized boolean hasMixedLayers() {
+        boolean surface=false, underground=false;
+        for (List<ClimateBiome> entries:BIOMES.values()) for (ClimateBiome entry:entries) {
+            surface |= entry.layer==Layer.SURFACE;
+            underground |= entry.layer==Layer.UNDERGROUND;
+        }
+        return surface && underground;
+    }
     public static Map<ResourceLocation,WorldgenContribution> create(World world, SculkChunkGenerator terrain) {
         if (!frozen) throw new IllegalStateException("Sculk worldgen registration is not frozen");
         Map<ResourceLocation,WorldgenContribution> result = new LinkedHashMap<>();

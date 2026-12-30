@@ -18,12 +18,9 @@ import xy177.farmersfuturedelight.common.world.biome.*;
 public final class SculkVerticalBiomes {
     private SculkVerticalBiomes() { }
     public static boolean owns(World world) { return world != null && world.provider instanceof SculkWorldProvider; }
-    public static boolean surfaceLayer(World world, BlockPos pos) {
-        return owns(world) && pos.getY() >= SculkHeight.seaLevel();
-    }
     /** Keep FFD's biome zoom inside the chosen layer at its fixed boundary. */
     public static BlockPos samplePosition(World world, BlockPos pos) {
-        if (!owns(world)) return pos;
+        if (pos.getY() < SculkHeight.minY() || pos.getY() >= SculkHeight.seaLevel()) return null;
         int y = Math.max(SculkHeight.minY() + 2, Math.min(SculkHeight.seaLevel() - 3, pos.getY()));
         return y == pos.getY() ? pos : new BlockPos(pos.getX(), y, pos.getZ());
     }
@@ -50,12 +47,20 @@ public final class SculkVerticalBiomes {
         if(owns(event.getWorld())) event.getData().setInteger("SculkCoreBiomeLayout",2);
     }
 
-    /** Called at FFD's sampler boundary; its cache, NBT loading and client sync remain authoritative. */
-    public static FFDVerticalBiomeData sample(FFDVerticalBiomeSampler original,int chunkX,int chunkZ,World world) {
-        if (!owns(world)) return original.sampleChunk(chunkX,chunkZ);
-        FFDVerticalBiomeData data=generate(world,chunkX,chunkZ);
-        FFDVerticalBiomeManager.put(world,chunkX,chunkZ,data);
+    /** Supply Core palettes through FFD's save, watch and query paths. */
+    public static FFDVerticalBiomeData palette(World world,int chunkX,int chunkZ) {
+        FFDVerticalBiomeData data=FFDVerticalBiomeManager.storedData(world,chunkX,chunkZ);
+        if (data==null && !world.isRemote) {
+            data=generate(world,chunkX,chunkZ);
+            FFDVerticalBiomeManager.put(world,chunkX,chunkZ,data);
+        }
         return data;
+    }
+    public static FFDVerticalBiome rawBiome(World world,int quartX,int quartY,int quartZ) {
+        int y=quartY << 2;
+        if (y<SculkHeight.minY() || y>=SculkHeight.seaLevel()) return FFDVerticalBiome.NONE;
+        FFDVerticalBiomeData data=palette(world,quartX >> 2,quartZ >> 2);
+        return data==null ? FFDVerticalBiome.NONE : data.get(quartX << 2,y,quartZ << 2);
     }
     public static FFDVerticalBiomeData generate(World world,int chunkX,int chunkZ) {
         SculkBiomeProvider provider=(SculkBiomeProvider)world.getBiomeProvider();
@@ -79,9 +84,9 @@ public final class SculkVerticalBiomes {
     /** World.getBiome remains the vanilla 2D map. Use this query for cave-aware gameplay. */
     public static Biome biomeAt(World world,BlockPos pos) {
         if(owns(world)) {
-            FFDVerticalBiome vertical=FFDVerticalBiomeManager.getBiome(world,pos);
-            if(vertical!=FFDVerticalBiome.NONE && vertical.definition()!=null) {
-                Biome biome=Biome.REGISTRY.getObject(vertical.definition().getRegistryName());
+            VerticalBiomeDefinition vertical=VerticalBiomeRegistry.getBiome(world,pos);
+            if(vertical!=null) {
+                Biome biome=Biome.REGISTRY.getObject(vertical.getRegistryName());
                 if(biome!=null) return biome;
             }
         }

@@ -17,7 +17,7 @@ import sculk.core.compatheight.SculkHeightSettings;
 import sculk.core.world.*;
 
 @Mod(modid=SculkCore.MODID,name="Sculk Core",version=BuildInfo.VERSION,acceptedMinecraftVersions="[1.12.2]",
-        dependencies="required-after:forge@[14.23.5.2859,);required-after:farmers_future_delight@[1.7.2,)")
+        dependencies="required-after:forge@[14.23.5.2859,);required-after:farmers_future_delight@[1.8.3,)")
 @Mod.EventBusSubscriber(modid=SculkCore.MODID)
 public final class SculkCore {
     public static final String MODID="sculk_core";

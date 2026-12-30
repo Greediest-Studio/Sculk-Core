@@ -24,7 +24,7 @@ repositories {
 }
 def ffdJar = providers.gradleProperty('ffdJar')
 if (!ffdJar.isPresent() || !file(ffdJar.get()).isFile()) {
-    throw new GradleException('FFD 1.7.2+ is required. Pass -PffdJar=/path/to/farmers-future-delight-1.7.2.jar')
+    throw new GradleException('FFD 1.8.3+ is required. Pass -PffdJar=/path/to/farmers-future-delight-1.8.3.jar')
 }
 def minimapJar = providers.gradleProperty('xaeroMinimapJar')
 def worldmapJar = providers.gradleProperty('xaeroWorldMapJar')

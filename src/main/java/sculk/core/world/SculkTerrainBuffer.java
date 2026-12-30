@@ -39,6 +39,10 @@ public final class SculkTerrainBuffer {
         }
     }
 
+    public SculkBiomeProvider biomeProvider() {
+        return (SculkBiomeProvider) chunk.getWorld().getBiomeProvider();
+    }
+
     public IBlockState get(int x, int sourceY, int z) {
         if (sourceY < SculkModernNoise.MIN_Y || sourceY >= SculkModernNoise.MAX_Y)
             return Blocks.AIR.getDefaultState();

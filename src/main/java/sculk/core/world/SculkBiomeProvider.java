@@ -20,6 +20,7 @@ public final class SculkBiomeProvider extends BiomeProvider {
     private static final String[] NOISE_FIELDS = {"temperature", "vegetation", "continents", "erosion", "depth", "ridges"};
     private final SculkModernNoise noise;
     private final SculkCaveRegions caveRegions;
+    private final boolean mixedLayers;
     private final List<Entry> entries = new ArrayList<>();
     private final List<Entry> underground = new ArrayList<>();
     private final List<Biome> biomes;
@@ -37,6 +38,7 @@ public final class SculkBiomeProvider extends BiomeProvider {
     public SculkBiomeProvider(long seed) {
         noise = new SculkModernNoise(seed);
         caveRegions = new SculkCaveRegions(seed);
+        mixedLayers = sculk.core.api.SculkWorldgenRegistry.hasMixedLayers();
         List<Biome> unique = new ArrayList<>();
         for (sculk.core.api.SculkWorldgenRegistry.ClimateBiome definition : sculk.core.api.SculkWorldgenRegistry.biomes()) {
             Biome biome = definition.biome;
@@ -194,6 +196,12 @@ public final class SculkBiomeProvider extends BiomeProvider {
     }
     public int undergroundCeiling(int x,int z) {
         return SculkHeight.SOURCE_SEA_LEVEL;
+    }
+    /** Highest source Y for cave finishes. The shared biome boundary stays fixed. */
+    public int caveSurfaceLimit(int x,int z) {
+        int limit = SculkHeight.SOURCE_CAVE_SURFACE_MAX_Y;
+        if (!mixedLayers) return limit;
+        return limit - (12 + caveRegions.materialOffset(x,z,2)) / 2;
     }
     public boolean isUnderground(int x,int sourceY,int z) {
         return sourceY<SculkHeight.SOURCE_SEA_LEVEL;

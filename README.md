@@ -1,6 +1,6 @@
 # Sculk Core 1.0.1
 
-Minecraft 1.12.2 / Forge，依赖 Farmer's Future Delight **1.7.2+**。
+Minecraft 1.12.2 / Forge，依赖 Farmer's Future Delight **1.8.3+**。
 Core 不依赖 ASL 或 GeckoLib；ASL 依赖 Core，并继续依赖 GeckoLib。
 
 ## 维度与高度
@@ -128,7 +128,7 @@ Core 的生成器代码从本项目现有 ASL 实现拆出，沿用本项目许�
 构建使用 Java 25 运行 Gradle，自动获取 Java 8 编译工具链，发布 Java 8 字节码。
 
 ```powershell
-.\gradlew.bat '-PffdJar=D:/path/to/farmers-future-delight-1.7.2.jar' '-PxaeroMinimapJar=D:/path/to/Xaeros_Minimap_25.2.10_Forge_1.12.jar' '-PxaeroWorldMapJar=D:/path/to/XaerosWorldMap_1.39.12_Forge_1.12.jar' '-PtravelersTitlesJar=D:/path/to/TravelersTitles-1.12.2-1.1.0.jar' build
+.\gradlew.bat '-PffdJar=D:/path/to/farmers-future-delight-1.8.3.jar' '-PxaeroMinimapJar=D:/path/to/Xaeros_Minimap_25.2.10_Forge_1.12.jar' '-PxaeroWorldMapJar=D:/path/to/XaerosWorldMap_1.39.12_Forge_1.12.jar' '-PtravelersTitlesJar=D:/path/to/TravelersTitles-1.12.2-1.1.0.jar' build
 ```
 
 发布文件为 `build/libs/sculk_core-1.0.1.jar`，另有开发 JAR 与源码 JAR。

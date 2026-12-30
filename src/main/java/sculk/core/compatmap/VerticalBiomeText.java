@@ -8,8 +8,8 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import sculk.core.world.SculkHeight;
 import sculk.core.world.SculkVerticalBiomes;
-import xy177.farmersfuturedelight.common.world.biome.FFDVerticalBiome;
-import xy177.farmersfuturedelight.common.world.biome.FFDVerticalBiomeManager;
+import sculk.core.world.VerticalBiomeQueries;
+import xy177.farmersfuturedelight.api.biome.VerticalBiomeDefinition;
 import xy177.farmersfuturedelight.common.world.deep.DeepCaves;
 import xy177.farmersfuturedelight.common.world.nether.NetherApiCompat;
 import xy177.farmersfuturedelight.common.world.nether.NetherGeneration;
@@ -22,7 +22,7 @@ public final class VerticalBiomeText {
 
     public static String[] lines(World world, BlockPos pos, String surfaceName) {
         String surface = BiomeNames.readable(surfaceName);
-        if (!MapBiomeSettings.enabled || world == null || !world.isRemote || !supported(world)
+        if (!MapBiomeSettings.enabled || world == null || !world.isRemote || !VerticalBiomeQueries.supported(world)
                 || world.getChunkProvider().getLoadedChunk(pos.getX() >> 4, pos.getZ() >> 4) == null)
             return new String[]{surface};
 
@@ -40,23 +40,25 @@ public final class VerticalBiomeText {
         boolean core = SculkVerticalBiomes.owns(world);
         boolean deep = DeepCaves.isDeepCaves(world);
         int min = core ? SculkHeight.minY() : deep ? 0 : FFDHeightHooks.minY(world);
-        int ceiling = core ? SculkHeight.seaLevel() : deep ? DeepCaves.ROOF : world.getSeaLevel();
         boolean nether = NetherGeneration.isModern(world) || NetherApiCompat.isWorld(world);
-        int y = Math.max(min + 2, nether ? pos.getY() : Math.min(pos.getY(), ceiling - 3));
-        FFDVerticalBiome biome = FFDVerticalBiomeManager.getBiome(world, new BlockPos(pos.getX(), y, pos.getZ()));
+        int ceiling = core ? SculkHeight.seaLevel() : deep ? DeepCaves.ROOF
+                : Math.max(world.getSeaLevel(), world.getHeight(pos).getY());
+        int y = nether ? pos.getY() : Math.max(min, Math.min(pos.getY(), ceiling - 1));
+        BlockPos.MutableBlockPos sample = new BlockPos.MutableBlockPos(pos.getX(), y, pos.getZ());
+        VerticalBiomeDefinition biome = VerticalBiomeQueries.at(world, sample);
         // Above the cave layer, find the closest cave below this column. Inside it,
         // preserve the biome at the viewer's height rather than guessing a deeper one.
-        if (!nether && pos.getY() >= ceiling && !biome.isCave()) {
-            for (int sampleY = y - 4; sampleY >= min + 2; sampleY -= 4) {
-                biome = FFDVerticalBiomeManager.getBiome(world, new BlockPos(pos.getX(), sampleY, pos.getZ()));
-                if (biome.isCave()) break;
+        if (!nether && pos.getY() >= ceiling && !VerticalBiomeQueries.isCave(biome)) {
+            for (int sampleY = y - 4; sampleY >= min; sampleY -= 4) {
+                biome = VerticalBiomeQueries.at(world, sample.setPos(pos.getX(), sampleY, pos.getZ()));
+                if (VerticalBiomeQueries.isCave(biome)) break;
             }
         }
         String underground = "None";
-        if (biome != FFDVerticalBiome.NONE && (biome.isCave() || nether)) {
+        if (VerticalBiomeQueries.isCave(biome) || VerticalBiomeQueries.isNether(biome)) {
             // Match legacy map names regardless of the client's language. Title
             // translations remain independent of this map-only presentation.
-            underground = BiomeNames.readable(biome.registryPath());
+            underground = BiomeNames.readable(biome.getRegistryName().getPath());
         }
         String[] result = {I18n.format("sculk_core.map.surface", surface),
                 I18n.format("sculk_core.map.underground", underground)};
@@ -74,9 +76,4 @@ public final class VerticalBiomeText {
         }
     }
 
-    private static boolean supported(World world) {
-        return SculkVerticalBiomes.owns(world) || DeepCaves.isDeepCaves(world)
-                || FFDHeightHooks.isExtended(world) || NetherGeneration.isModern(world)
-                || NetherApiCompat.isWorld(world);
-    }
 }

@@ -24,6 +24,7 @@ import xy177.farmersfuturedelight.common.worldgen.FFDModernStoneProvider;
 public final class SculkChunkGenerator implements IChunkGenerator {
     private final World world;
     private final boolean undergroundOnly;
+    private final boolean mixedLayers;
     private final SculkModernNoise noise;
     private final SculkCavernNoise caverns;
     private final WorldGenModernCarvers carvers;
@@ -38,6 +39,7 @@ public final class SculkChunkGenerator implements IChunkGenerator {
     public SculkChunkGenerator(World world) {
         this.world = world;
         undergroundOnly=sculk.core.api.SculkWorldgenRegistry.undergroundOnly();
+        mixedLayers=sculk.core.api.SculkWorldgenRegistry.hasMixedLayers();
         noise = ((SculkBiomeProvider)world.getBiomeProvider()).terrainNoise();
         caverns = SculkCavernNoise.ENABLED ? new SculkCavernNoise(world.getSeed()) : null;
         carvers = new WorldGenModernCarvers(world.getSeed());
@@ -110,9 +112,12 @@ public final class SculkChunkGenerator implements IChunkGenerator {
             for(sculk.core.api.WorldgenContribution contribution:contributionArray)
                 value=contribution.undergroundDensity(blockX,sourceY,blockZ,value);
         }
-        // Merge into the unchanged surface graph over the top 16 source blocks.
-        if(!undergroundOnly&&sourceY>48){
-            double t=(sourceY-48)/16D;t=t*t*(3-2*t);
+        // Start the density transition beneath the highest cave finishes.
+        // Both ends have zero slope, so the surface graph joins without a step.
+        int blendStart=mixedLayers?24:48;
+        if(!undergroundOnly&&sourceY>blendStart){
+            double t=(sourceY-blendStart)/(64D-blendStart);
+            t=Math.min(1D,t);t=t*t*(3-2*t);
             double original=noise.chunk(blockX>>4,blockZ>>4).density(blockX&15,sourceY,blockZ&15);
             value+=(original-value)*t;
         }
@@ -262,12 +267,13 @@ public final class SculkChunkGenerator implements IChunkGenerator {
             terrain.set(x,-64,z,Blocks.BEDROCK.getDefaultState());
             int globalX=terrain.chunkX*16+x,globalZ=terrain.chunkZ*16+z;
             int ceiling=provider.undergroundCeiling(globalX,globalZ);
+            int caveLimit=provider.caveSurfaceLimit(globalX,globalZ);
             boolean floor=false;
             for (int y=319;y>-64;y--) {
                 IBlockState old=terrain.get(x,y,z);
                 if (!old.getMaterial().blocksMovement()) { floor=true;continue; }
                 if (floor) {
-                    Biome selected=y<ceiling && SculkHeight.caveSurfaceAllowed(y) ? provider.undergroundBiome(globalX,y,globalZ) : biomes[x+z*16];
+                    Biome selected=y<ceiling && y<=caveLimit ? provider.undergroundBiome(globalX,y,globalZ) : biomes[x+z*16];
                     if(selected==sculk.core.SculkCore.FALLBACK) terrain.set(x,y,z,selected.topBlock);
                 }
                 floor=false;

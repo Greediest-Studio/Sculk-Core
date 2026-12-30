@@ -10,11 +10,9 @@ import net.minecraft.world.World;
 import net.minecraft.world.biome.Biome;
 import sculk.core.compatmap.BiomeNames;
 import sculk.core.world.SculkVerticalBiomes;
-import xy177.farmersfuturedelight.common.world.biome.*;
+import sculk.core.world.VerticalBiomeQueries;
+import xy177.farmersfuturedelight.api.biome.VerticalBiomeDefinition;
 import xy177.farmersfuturedelight.common.world.deep.DeepCaves;
-import xy177.farmersfuturedelight.common.world.nether.NetherApiCompat;
-import xy177.farmersfuturedelight.common.world.nether.NetherGeneration;
-import xy177.farmersfuturedelight.core.FFDHeightHooks;
 
 /** Queries the player's actual position, never scans for caves below the player. */
 public final class BiomeTitleSample {
@@ -25,9 +23,7 @@ public final class BiomeTitleSample {
         this.id=id; this.underground=underground; this.normalKey=normalKey; this.fallback=fallback;
     }
     public static boolean supports(World world) {
-        return world != null && world.isRemote && (SculkVerticalBiomes.owns(world)
-                || DeepCaves.isDeepCaves(world) || FFDHeightHooks.isExtended(world)
-                || NetherGeneration.isModern(world) || NetherApiCompat.isWorld(world));
+        return world != null && world.isRemote && VerticalBiomeQueries.supported(world);
     }
     public static BiomeTitleSample at(World world, BlockPos pos) {
         if (world.getChunkProvider().getLoadedChunk(pos.getX() >> 4, pos.getZ() >> 4) == null) return null;
@@ -36,11 +32,11 @@ public final class BiomeTitleSample {
         // position: below the threshold still query the player's actual biome.
         boolean surfaceTitle=SculkVerticalBiomes.owns(world)
                 && pos.getY()>=sculk.core.world.SculkHeight.caveTitleBoundary();
-        FFDVerticalBiome vertical=surfaceTitle?FFDVerticalBiome.NONE:FFDVerticalBiomeManager.getBiome(world,pos);
-        if (vertical!=FFDVerticalBiome.NONE) {
-            return new BiomeTitleSample(vertical.registryName(),vertical.isCave()
-                    || DeepCaves.isDeepCaves(world) || NetherGeneration.isModern(world) || NetherApiCompat.isWorld(world),
-                    vertical.definition().getTranslationKey(),BiomeNames.readable(vertical.registryPath()));
+        VerticalBiomeDefinition vertical=surfaceTitle?null:VerticalBiomeQueries.at(world,pos);
+        if (vertical!=null) {
+            ResourceLocation id=vertical.getRegistryName();
+            return new BiomeTitleSample(id,VerticalBiomeQueries.isCave(vertical) || VerticalBiomeQueries.isNether(vertical)
+                    || DeepCaves.isDeepCaves(world),vertical.getTranslationKey(),BiomeNames.readable(id.getPath()));
         }
         // NONE in Core's cave layer means its palette has not arrived yet.
         if (SculkVerticalBiomes.owns(world) && !surfaceTitle) return null;
